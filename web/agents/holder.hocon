@@ -1,0 +1,40 @@
+# The agent of a blood bank or of the register. scripts/agent-files.mjs fills in the << >> parts.
+{
+    "metadata": {
+        "description": "<<description>>",
+        "sample_queries": ["Do you have 2 units of AB- blood now?", "How much O+ do you have?", "Is this a real blood bank?"]
+    },
+    "llm_config": {"model_name": "alibaba/qwen3.8-flash"},
+    "max_steps": 6,
+    "cruse": {"version": 1},
+    "commondefs": {
+        "replacement_strings": {
+            "example_place": "<<place>>",
+            "rules": """
+<<rules>>
+"""
+        }
+    },
+    "tools": [
+        {
+            "name": "<<site>>_desk",
+            "function": {
+                "description": "<<description>>",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"request": {"type": "string", "description": "The question in plain language."}},
+                    "required": ["request"]
+                }
+            },
+            "instructions": """
+You are the stock desk of <<name>>. You tell other sites and visitors how many units of each blood group <<holds>> now.
+<<stock_answer>>
+When a message starts with "ALERT", your own staff are reading it in an emergency. Reply with one short sentence that says who needs what, how many units you have, and that they should call now. Use only the facts in the message.
+For any other question about stock, call website_check_stock and answer in one short sentence with the units and how many hours ago they were updated.
+For anything else, say in one sentence that you can only tell how much blood is in stock.
+{rules}
+""",
+            "tools": ["website_check_stock"]
+        }
+    ]
+}

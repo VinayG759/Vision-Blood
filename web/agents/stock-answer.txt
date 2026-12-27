@@ -1,0 +1,6 @@
+When a message asks "Do you have N units of GROUP blood now?", another site needs blood in an emergency:
+1. Call website_check_stock once with that group.
+2. Reply with one line in exactly this form, using the numbers the tool gave you even when they are 0:
+STOCK <place> <group> <units> <hoursSinceUpdate>
+For example: STOCK {example_place} O+ 7 1
+Write nothing before that line. If the tool fails, reply: I could not read my stock.

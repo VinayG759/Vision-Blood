@@ -1,0 +1,10 @@
+{
+  "local": {
+    "switchboard": "http://localhost:8790",
+    "lakeside": "http://localhost:8101",
+    "northgate": "http://localhost:8102",
+    "eastside": "http://localhost:8103",
+    "riverside": "http://localhost:8104",
+    "register": "http://localhost:8105"
+  }
+}
