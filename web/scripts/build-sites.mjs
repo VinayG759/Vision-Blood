@@ -22,7 +22,7 @@ export async function buildSites(env) {
       KIND: PLACES[site].kind,
       NAME: PLACES[site].name,
       DESCRIPTION: PLACES[site].kind === "hospital" ? "Finds blood in an emergency by asking every other place's agent at once." : "Its agent tells hospitals how much blood it has.",
-      SITE: JSON.stringify({ site, addresses: Object.fromEntries(SITES.map((s) => [s, at[s]])) }),
+      SITE: JSON.stringify({ site, switchboard: at.switchboard, addresses: Object.fromEntries(SITES.map((s) => [s, at[s]])) }),
     };
     await writeFile(path.join(out, "index.html"), html.replace(/%([A-Z]+)%/g, (_, key) => fill[key]));
     await buildAgentFiles(site, env, out);

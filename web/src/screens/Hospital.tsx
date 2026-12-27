@@ -1,10 +1,15 @@
-import { Hospital as HospitalIcon, Minus, Phone, Plus, RotateCcw, X } from "lucide-react";
+import { ArrowLeft, Hospital as HospitalIcon, KeyRound, Minus, Phone, Plus, RotateCcw, Smartphone, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Finder } from "../agents/finder";
 import { question, type Answer } from "../agents/reply";
 import type { City } from "../city/city";
 import { wakeSound } from "../city/sound";
 import { GROUPS, km, PLACES, type Group, type PlaceId } from "../data/places";
+import { openRequest, toldFor, useAlarm, type Alarm, type RoomLine } from "../room/alarm";
+import type { Step } from "../room/room";
+import { Codes } from "./Codes";
+import { HospitalCall } from "./HospitalCall";
+import { Keys } from "./Keys";
 import { Band, count, Flaps, Mark, minus, Words, type Look } from "./parts";
 
 type Stage =
@@ -13,7 +18,9 @@ type Stage =
   | { name: "here"; units: number }
   | { name: "near"; place: PlaceId; units: number }
   | { name: "none" }
-  | { name: "failed"; reason: string };
+  | { name: "failed"; reason: string }
+  | { name: "phones"; room: RoomLine }
+  | { name: "keys"; reason?: string };
 
 export interface HospitalProps {
   home: PlaceId;
@@ -23,11 +30,15 @@ export interface HospitalProps {
   say: (words: string) => Promise<string>;
   /** Where every site lives. One press asks all of them but this one. */
   addresses: Partial<Record<PlaceId, string>>;
+  /** This visitor's private room, where the other places' screens are told. The search never waits for it. */
+  openRoom: () => Promise<RoomLine>;
 }
 
 const MOST_UNITS = 6;
+/** From here on the call panel has the screen. */
+const IN_CALL: Step[] = ["calling", "talking", "confirmed", "on_the_way", "collecting", "received", "not_needed"];
 
-export function Hospital({ home, finder, openCity, say, addresses }: HospitalProps) {
+export function Hospital({ home, finder, openCity, say, addresses, openRoom }: HospitalProps) {
   const me = PLACES[home];
   const [group, setGroup] = useState<Group>("AB-");
   const [units, setUnits] = useState(2);
@@ -35,6 +46,9 @@ export function Hospital({ home, finder, openCity, say, addresses }: HospitalPro
   const [answers, setAnswers] = useState<Partial<Record<PlaceId, Answer>>>({});
   const [asked, setAsked] = useState<PlaceId[]>([]);
   const [cancelling, setCancelling] = useState(false);
+  const [unanswered, setUnanswered] = useState<PlaceId[]>([]);
+  const [askedAt, setAskedAt] = useState<Date>();
+  const [room, setRoom] = useState<RoomLine | null>();
   const host = useRef<HTMLDivElement>(null);
   const city = useRef<City | null>(null);
 
@@ -58,14 +72,54 @@ export function Hospital({ home, finder, openCity, say, addresses }: HospitalPro
     return () => window.removeEventListener("fill-request", fill);
   }, []);
 
+  const reachRoom = () => { openRoom().then(setRoom, () => setRoom(null)); };
+  useEffect(reachRoom, [openRoom]);
+
+  // A reload in the middle of a request comes back to it.
+  useEffect(() => room?.on((now) => {
+    const mine = openRequest(now, home);
+    if (!mine) return;
+    setStage((was) => {
+      if (was.name !== "ask") return was;
+      setGroup(mine.group);
+      setUnits(mine.units);
+      return { name: "near", place: mine.for_place, units: mine.units };
+    });
+  }), [room, home]);
+
+  const place = stage.name === "near" ? stage.place : undefined;
+  const elsewhere = Object.values(answers).some((a) => a.status === "has" && a.place !== place && a.place !== home && !unanswered.includes(a.place));
+  const alarm = useAlarm(room, home, place, group, units, elsewhere, (silent) => {
+    setUnanswered((all) => [...all, silent]);
+    finder.next(silent);
+  });
+  const { request } = alarm, step = request?.state;
+  const inCall = request && IN_CALL.includes(request.state);
+
+  const before = useRef<Step>(undefined);
+  useEffect(() => {
+    const was = before.current;
+    before.current = step;
+    if (!request) return;
+    if (step === "alarm_on" && was === "calling" && stage.name === "near") city.current?.highlight(stage.place, stage.units); // they hung up before we answered
+    if (step === "calling") city.current?.ring(request.to);
+    if (step === "talking") city.current?.talk(request.to);
+    if (step === "on_the_way") city.current?.ride(request.for_place, home);
+    if (step === "collecting") city.current?.ride(home, request.for_place);
+    if (step === "cancelled") startOver();
+  }, [step]);
+
   const others = (Object.keys(PLACES) as PlaceId[]).filter((id) => id !== home && id !== "register").sort((a, b) => km(home, a) - km(home, b));
   const sites = Object.entries(addresses) as [PlaceId, string][];
   const hospitals = sites.filter(([id]) => PLACES[id]?.kind === "hospital");
 
   function find() {
     wakeSound();
+    if (room === null) reachRoom();
     setAnswers({});
     setAsked([]);
+    setUnanswered([]);
+    setAskedAt(new Date());
     setStage({ name: "asking" });
     city.current?.reset();
     city.current?.need(minus(group) as Group, units, GROUPS.indexOf(group));
@@ -97,6 +151,10 @@ export function Hospital({ home, finder, openCity, say, addresses }: HospitalPro
     });
   }
 
+  function cancel() {
+    if (request) room!.send(request.id, "cancel");
+    startOver();
+  }
   function startOver() {
     finder.cancel();
     setCancelling(false);
@@ -115,15 +173,19 @@ export function Hospital({ home, finder, openCity, say, addresses }: HospitalPro
       <header>
         {stage.name === "ask" && hospitals.length > 1 ? (
           <nav className="switch" aria-label="Which hospital is asking">
-            {hospitals.map(([id, url]) => <a key={id} href={url} aria-current={id === home ? "page" : undefined}>{PLACES[id].name}</a>)}
+            {hospitals.map(([id, url]) => <a key={id} href={room ? `${new URL("/", url)}?room=${room.code}&visit=${room.visit}` : url} aria-current={id === home ? "page" : undefined}>{PLACES[id].short}<span> Hospital</span></a>)}
           </nav>
         ) : <strong className="where"><HospitalIcon size={21} aria-hidden="true" />{me.name}</strong>}
-        {(stage.name === "asking" || stage.name === "near") && !cancelling && <button className="chip" onClick={() => setCancelling(true)}><X size={19} aria-hidden="true" />Cancel request</button>}
+        {stage.name === "ask" && <nav className="tools" aria-label="Settings">
+          {room && <button className="chip" aria-label="Connect a phone" onClick={() => setStage({ name: "phones", room })}><Smartphone size={19} aria-hidden="true" /><span>Connect a phone</span></button>}
+          <button className="chip" aria-label="Your own AI key" onClick={() => setStage({ name: "keys" })}><KeyRound size={19} aria-hidden="true" /><span>AI key</span></button>
+        </nav>}
+        {(stage.name === "asking" || stage.name === "near") && !cancelling && !inCall && <button className="chip" onClick={() => setCancelling(true)}><X size={19} aria-hidden="true" />Cancel request</button>}
       </header>
 
       {cancelling ? (
-        <Band tone="plain" title={<Words>Cancel this request?</Words>} sub="The search stops and the screen starts again."
-          actions={<><button className="main" onClick={() => setCancelling(false)}>Keep looking</button><button className="quiet" onClick={startOver}><X size={21} aria-hidden="true" />Yes, cancel it</button></>} />
+        <Band tone="plain" title={<Words>Cancel this request?</Words>} sub={request && alarm.told === "unreachable" ? `We cannot reach ${PLACES[request.for_place].short} to tell them. Call ${PLACES[request.to].phone}.` : "The search stops and the screen starts again."}
+          actions={<><button className="main" onClick={() => setCancelling(false)}>Keep looking</button><button className="quiet" onClick={cancel}><X size={21} aria-hidden="true" />Yes, cancel it</button></>} />
       ) : stage.name === "ask" ? (
         <Band tone="plain" title={<Words>Which blood do you need?</Words>}
           middle={<>
@@ -149,18 +211,38 @@ export function Hospital({ home, finder, openCity, say, addresses }: HospitalPro
       ) : stage.name === "here" ? (
         <Band tone="good" title={<Words>You have it here</Words>} line={`${count(stage.units)} of ${minus(group)} in your own storage`} sub="Nobody else was alarmed." middle={cards}
           actions={<button className="main" onClick={startOver}><RotateCcw size={21} aria-hidden="true" />Start again</button>} />
+      ) : stage.name === "phones" ? (
+        <Band tone="plain" title={<Words>Open the other side</Words>} sub="Start the shift there. Then find blood here, and that screen rings."
+          middle={<Codes sites={sites.filter(([id]) => id in PLACES && id !== home)} room={stage.room} />}
+          actions={<button className="quiet" onClick={startOver}><ArrowLeft size={21} aria-hidden="true" />Back</button>} />
+      ) : stage.name === "keys" ? (
+        <Keys reason={stage.reason} onDone={startOver} />
+      ) : stage.name === "near" && request && inCall ? (
+        <HospitalCall key={request.id} request={request} room={room!} have={stage.units} askedAt={askedAt} onDone={startOver} />
       ) : stage.name === "near" ? (
         <Band tone="good" key={stage.place} title={<Words>{`${PLACES[stage.place].short} is the nearest`}</Words>} line={`${count(stage.units)} of ${minus(group)}, ${km(home, stage.place)} km away`}
-          sub={<Call place={stage.place} />} middle={cards} />
+          sub={<><span role="status">{told(alarm.told, stage.place, unanswered.at(-1))}</span><Call place={stage.place} /></>}
+          middle={alarm.told === "nobody" && room ? <Codes sites={sites.filter(([id]) => id === toldFor(stage.place))} room={room} /> : cards} />
       ) : stage.name === "none" ? (
         <Band tone="act" title={<><Words>{`Nobody has ${count(units)} of`}</Words><Flaps group={group} /></>} sub="Everyone was asked. Start calling, nearest first."
           actions={<><button className="main" onClick={again}><RotateCcw size={21} aria-hidden="true" />Ask again</button><button className="quiet" onClick={startOver}>Change the request</button></>} below={phones} />
       ) : (
-        <Band tone="act" title={<Words>The agents are not answering</Words>} sub={<>Do not wait for {wanted}. Start calling, nearest first. <small>{stage.reason}</small></>}
+        <Band tone="act" title={<Words>The agents are not answering</Words>} sub={<>Do not wait for {wanted}. Start calling, nearest first. <small>{stage.reason}</small>{OUT_OF_CREDIT.test(stage.reason) && <button className="link" onClick={() => setStage({ name: "keys", reason: "Today’s free allowance is used up" })}>Use your own AI key</button>}</>}
           actions={<><button className="main" onClick={again}><RotateCcw size={21} aria-hidden="true" />Try again</button><button className="quiet" onClick={startOver}>Change the request</button></>} below={phones} />
       )}
     </div>
   );
+}
+
+const OUT_OF_CREDIT = /free allowance/;
+
+function told(how: Alarm["told"], place: PlaceId, noAnswerFrom?: PlaceId): string {
+  const { short } = PLACES[place], register = place === "hilltop";
+  if (how === "telling") return noAnswerFrom ? `No answer from ${PLACES[noAnswerFrom].short}. Asking ${short}.` : `Telling ${register ? "the register" : short}’s staff…`;
+  if (how === "ringing") return `${short} has it. ${register ? "The register will" : "They’ll"} call you in a minute.`;
+  if (how === "nobody") return `${short} has it, but no one is at ${register ? "the register’s" : "their"} screen.`;
+  if (how === "late") return `${short} has not called yet. Nobody else has it, so call them.`;
+  return `Connection lost. Call ${short} now.`;
 }
 
 /** What the press agrees to: which sites are asked, and in which words. */

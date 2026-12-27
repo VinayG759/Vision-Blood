@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, model_validator
 
 from .config import Settings
+from .ice import Ice
 from .llm_proxy import ModelProxy
 from .requests import NotAllowed, Request
 from .rooms import Full, Room, Rooms, Screen
@@ -147,6 +148,7 @@ def create_app(settings: Settings | None = None, clock: Callable[[], float] = ti
             delivering.cancel()
             room.leave(screen)
 
+    app.add_api_route("/api/ice", Ice.from_env().answer, methods=["GET"])
     app.add_api_route("/v1/chat/completions", proxy.answer, methods=["POST"])
     return app
 
