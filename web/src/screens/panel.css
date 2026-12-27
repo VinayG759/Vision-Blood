@@ -1,0 +1,65 @@
+/* Option B's band when it is used for the alarm and the call: big pictures on a phone, the city on a computer. */
+.panel { flex: 1; justify-content: center; }
+.panel .row { flex: 1; min-height: 0; align-content: center; }
+.city ~ .panel { flex: none; }
+.city ~ .panel .row { min-height: 200px; }
+.city ~ .panel .pict, .city ~ .panel .orb { display: none; }
+.panel .actions { flex: 0.74 1 270px; flex-direction: column; }
+.panel .actions svg { width: 26px; height: 26px; stroke-width: 2.4; }
+.pict { display: block; margin-left: -8px; }
+.shake { animation: bellToggle 1.6s infinite; transform-origin: 50% 40%; }
+@keyframes bellToggle { 0%, 55%, 100% { transform: rotate(0); } 8%, 24%, 40% { transform: rotate(-13deg); } 16%, 32%, 48% { transform: rotate(13deg); } }
+
+.panel.act .main { min-height: 84px; color: #a4150e; font-size: 34px; white-space: nowrap; }
+.panel.act .main svg { width: 32px; height: 32px; animation: bellToggle 1.6s infinite; }
+.ringing { animation: pulsating 1.5s ease-out infinite; }
+@keyframes pulsating { 0% { outline: 0 solid #ffffffb3; outline-offset: 0; } 70%, 100% { outline: 16px solid #ffffff00; outline-offset: 0; } }
+
+.panel.act .answer { background: var(--green); border-color: var(--green); color: var(--deep); }
+.answer { animation: pulsegreen 1.5s ease-out infinite; }
+@keyframes pulsegreen { 0% { outline: 0 solid #1fbf6ecc; } 70%, 100% { outline: 16px solid #1fbf6e00; } }
+.panel :disabled { opacity: 0.55; cursor: default; }
+
+.voice { min-height: 72px; padding: 0 20px; display: flex; align-items: center; gap: 16px; border-radius: 6px; background: var(--ink); color: #fff; font-weight: 700; }
+.voice strong { margin-left: auto; font-size: 24px; font-variant-numeric: tabular-nums; }
+.bars { --level: 0; height: 40px; display: flex; align-items: center; gap: 4px; overflow: hidden; }
+.bars i { flex: none; width: 4px; border-radius: 2px; background: #7fe0aa; transform: scaleY(calc(0.1 + 0.9 * var(--level))); transition: transform 0.08s linear; }
+.ask-them { font-size: 16px; }
+.ask-them strong { display: block; margin-top: 3px; font-size: 24px; line-height: 1.25; }
+
+
+.said { display: flex; flex-direction: column; gap: 10px; }
+.said li { align-self: flex-start; max-width: 90%; padding: 11px 16px; border-radius: 6px; background: #fff; color: var(--ink); animation: animatedList 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.25) backwards; }
+.said .mine { align-self: flex-end; background: var(--ink); color: #fff; }
+.said strong { display: block; font-size: 14px; }
+
+.receipt { padding: 4px 18px; border-radius: 6px; background: #fff; color: var(--ink); animation: tearTicket 0.7s cubic-bezier(0.22, 1, 0.36, 1) backwards; transform-origin: 0 0; }
+@keyframes tearTicket { from { transform: translateY(-34px) rotate(-3deg); opacity: 0; } }
+.receipt div { padding: 8px 0; display: flex; justify-content: space-between; gap: 16px; }
+.receipt div + div { border-top: 2px dashed #b3c3ce; }
+.receipt dt { color: var(--mute); }
+.receipt dd { margin: 0; font-weight: 700; }
+
+.orb { position: relative; display: grid; place-items: center; width: 176px; height: 176px; margin: 60px auto; border-radius: 50%; background: var(--ink); color: #fff; }
+.panel.act .orb { background: #fff; color: var(--red); }
+.panel.act .orb i { border-color: #fff; }
+.orb i { position: absolute; inset: 0; border: 4px solid var(--ink); border-radius: 50%; opacity: 0; animation: ripple 2.1s cubic-bezier(0.2, 0.7, 0.3, 1) infinite; }
+.orb i:nth-child(2) { animation-delay: 0.7s; }
+.orb i:nth-child(3) { animation-delay: 1.4s; }
+@keyframes ripple { 0% { transform: scale(1); opacity: 0.9; } 100% { transform: scale(1.9); opacity: 0; } }
+
+@media (max-width: 700px) {
+  .panel { padding-top: 0; }
+  .panel .row { display: flex; flex-flow: column; justify-content: center; align-items: stretch; gap: 16px; }
+  .panel .head { gap: 16px; }
+  .panel h1 { font-size: 74px; line-height: 0.95; }
+  .panel .sub { font-size: 21px; line-height: 1.3; }
+  .panel .middle { gap: 16px; }
+  .city ~ .panel .pict { display: block; }
+  .city ~ .panel .orb { display: grid; }
+  .panel .actions { display: flex; gap: 2px; order: 3; margin: 0 -20px; }
+  .panel .actions > * { margin: 0; min-height: 108px; font-size: 36px; gap: 14px; }
+  .panel .actions > *:not(:only-child) { min-height: 78px; }
+  .panel .actions svg { width: 34px; height: 34px; }
+  .panel .foot { margin: 0; padding-bottom: 12px; }
+}

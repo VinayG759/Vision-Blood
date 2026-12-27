@@ -1,0 +1,47 @@
+/* The blood bank's screen. The alarm fills everything. */
+.desk:has(.alarm) .city, .desk:has(.calls) .city { display: none; }
+.desk:has(.act) { background: var(--red); }
+.desk .city ~ .panel.act { flex: 1; }
+.desk .alarm, .desk .band:has(.calls) { animation: alarm 1.1s ease-in-out infinite; }
+@keyframes alarm { 50% { background-color: #9d130c; } }
+.agent { display: flex; gap: 12px; padding: 14px 16px; border-radius: 6px; background: #ffffff26; line-height: 1.35; animation: animatedList 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.25) backwards; }
+.agent strong { display: block; font-size: 15px; }
+.also { padding: 12px 16px; border-radius: 6px; background: var(--red); color: #fff; font-weight: 700; }
+.calls { display: flex; flex-direction: column; gap: 12px; }
+.calls li { padding: 14px 16px 10px; border-radius: 6px; background: #fff; color: var(--ink); animation: animatedList 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.25) backwards; }
+.calls strong { font-size: 20px; }
+.calls button { width: 100%; min-height: 64px; display: flex; align-items: center; gap: 12px; border: 0; background: none; color: #a4150e; font: 700 42px/1 var(--big); white-space: nowrap; }
+.calls svg { animation: bellToggle 1.6s infinite; }
+
+.stock { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
+.stock li { min-height: 78px; padding: 9px 4px 10px; overflow: hidden; border-radius: 6px; background: #fff; text-align: center; }
+.stock strong { display: block; font-size: 17px; }
+.stock span { display: inline-block; font: 700 38px/1.1 var(--big); animation: counter 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.1) backwards; }
+.stock .zero { color: var(--mute); }
+@keyframes counter { from { transform: translateY(-100%); opacity: 0; } }
+.note { margin-top: 8px; font-size: 15px; }
+
+.road { position: relative; min-height: 92px; padding: 0 18px; display: flex; align-items: center; justify-content: space-between; border-radius: 6px; background: #fff; color: #06331d; font-size: 16px; font-weight: 700; }
+.road span { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.road i { position: absolute; left: 30%; right: 30%; top: 60px; border-top: 4px dotted #1f8f57; }
+.travel { position: absolute; top: 20px; animation: travel 2.6s cubic-bezier(0.77, 0, 0.175, 1) infinite alternate; }
+@keyframes travel { from { left: 26%; } to { left: 62%; } }
+
+@media (min-width: 701px) {
+  .desk .huge .row { display: grid; grid-template: "title facts" auto "title call" auto / 1.15fr 1fr; gap: 24px 60px; padding: 0 28px; }
+  .huge .head { grid-area: title; }
+  .huge .middle { grid-area: facts; align-self: end; }
+  .huge .actions { grid-area: call; align-self: start; }
+  .huge h1 { font-size: min(118px, 8.6vw); line-height: 0.95; }
+  .huge h1 > span { display: block; }
+  .huge h1 > .flaps { display: inline-flex; margin-bottom: 26px; font-size: min(268px, 19.6vw); }
+  .huge .middle .sub { font-size: 30px; font-weight: 600; }
+}
+
+@media (max-width: 700px) {
+  .page.desk { display: flex; }
+  .huge h1 { font-size: 78px; white-space: nowrap; }
+  .huge h1 > .flaps { margin-bottom: 26px; font-size: min(155px, 39.7vw); }
+  .huge h1 > span:last-child { display: block; }
+  .stock { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

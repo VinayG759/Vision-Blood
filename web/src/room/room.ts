@@ -1,0 +1,148 @@
+import type { Group, PlaceId } from "../data/places";
+
+export type Step = "sent" | "alarm_on" | "calling" | "talking" | "confirmed" | "on_the_way" | "collecting" | "received" | "moved_on" | "cancelled" | "not_needed";
+export type StepEvent = "alarm_on" | "call" | "answer" | "hang_up" | "on_the_way" | "collect" | "not_needed" | "received" | "move_on" | "cancel";
+
+export interface BloodRequest {
+  id: string;
+  from: PlaceId;
+  to: PlaceId;
+  /** The place whose blood it is: Hilltop when the register is asked, otherwise the same as `to`. */
+  for_place: PlaceId;
+  group: Group;
+  units: number;
+  state: Step;
+}
+
+export interface RoomNow {
+  /** "lost" keeps trying by itself. "ended" means the room is gone and only a new link helps. */
+  link: "connecting" | "live" | "lost" | "ended";
+  /** In the order the hospitals asked. While the link is lost, this is the last we heard. */
+  requests: BloodRequest[];
+  /** Sites with an open screen in this room. */
+  present: PlaceId[];
+}
+
+const WAITS = [1000, 2000, 5000];
+const FINAL = ["no_room", "bad_site", "origin"];
+
+/** One visitor's private room on the switchboard. The server's state is the truth; this repeats it and stays connected. */
+export class Room {
+  now: RoomNow = { link: "connecting", requests: [], present: [] };
+  private listeners = new Set<(now: RoomNow) => void>();
+  private signalled = new Set<(id: string, data: unknown) => void>();
+  private socket?: WebSocket;
+  private retry?: ReturnType<typeof setTimeout>;
+  private tries = 0;
+
+  static async create(server: string, site: PlaceId): Promise<Room> {
+    const { room, visit } = await post(`${server}/api/rooms`);
+    return new Room(server, room, visit, site);
+  }
+
+  static join(server: string, code: string, visit: string, site: PlaceId): Room {
+    return new Room(server, code, visit, site);
+  }
+
+  private constructor(private server: string, readonly code: string, readonly visit: string, readonly site: PlaceId) {
+    window.addEventListener("offline", this.drop);
+    window.addEventListener("online", this.connect);
+    this.connect();
+  }
+
+  on(listener: (now: RoomNow) => void): () => void {
+    this.listeners.add(listener);
+    listener(this.now);
+    return () => { this.listeners.delete(listener); };
+  }
+
+  requestBlood(to: PlaceId, forPlace: PlaceId, group: Group, units: number): Promise<{ id: string; state: Step; screen_open: boolean }> {
+    return post(`${this.server}/api/rooms/${this.code}/requests`, { from: this.site, to, for_place: forPlace, group, units });
+  }
+
+  /** False when there is no connection: nothing was sent, and nothing is kept to send later. */
+  send(id: string, event: StepEvent): boolean {
+    return this.pass({ type: "event", id, event });
+  }
+
+  /** Call set-up for the other side of one request. The switchboard passes it on without reading or keeping it. */
+  signal(id: string, data: object): boolean {
+    return this.pass({ type: "signal", id, data });
+  }
+
+  onSignal(listener: (id: string, data: unknown) => void): () => void {
+    this.signalled.add(listener);
+    return () => { this.signalled.delete(listener); };
+  }
+
+  /** Relay addresses for a voice call. Without them, two devices on the same Wi-Fi still connect directly. */
+  async ice(): Promise<RTCIceServer[]> {
+    try {
+      return (await (await fetch(`${this.server}/api/ice`)).json()).iceServers ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  close() {
+    window.removeEventListener("offline", this.drop);
+    window.removeEventListener("online", this.connect);
+    this.listeners.clear();
+    this.signalled.clear();
+    this.leave();
+  }
+
+  private connect = () => {
+    if (this.socket || this.now.link === "ended") return;
+    clearTimeout(this.retry);
+    const socket = new WebSocket(`${this.server.replace(/^http/, "ws")}/ws/${this.code}/${this.site}`);
+    this.socket = socket;
+    socket.onclose = () => { if (socket === this.socket) this.drop(); };
+    socket.onmessage = (e) => { if (socket === this.socket) this.hear(JSON.parse(e.data)); };
+  };
+
+  private pass(message: object): boolean {
+    if (this.now.link !== "live") return false;
+    this.socket!.send(JSON.stringify(message));
+    return true;
+  }
+
+  private hear(message: { type: string; reason?: string; requests?: BloodRequest[]; present?: PlaceId[]; id?: string; data?: unknown }) {
+    if (message.type === "signal") this.signalled.forEach((listener) => listener(message.id!, message.data));
+    if (message.type === "state") {
+      this.tries = 0;
+      this.tell({ link: "live", requests: message.requests!, present: message.present! });
+    }
+    if (message.type === "error" && FINAL.includes(message.reason!)) {
+      this.leave();
+      this.tell({ ...this.now, link: "ended" });
+    }
+  }
+
+  private drop = () => {
+    if (this.now.link === "ended") return;
+    this.leave();
+    this.retry = setTimeout(this.connect, WAITS[Math.min(this.tries++, WAITS.length - 1)]);
+    this.tell({ ...this.now, link: "lost" });
+  };
+
+  /** Forgets the socket first, so a late message or close from it changes nothing. */
+  private leave() {
+    clearTimeout(this.retry);
+    const socket = this.socket;
+    this.socket = undefined;
+    socket?.close();
+  }
+
+  private tell(now: RoomNow) {
+    this.now = now;
+    this.listeners.forEach((listener) => listener(now));
+  }
+}
+
+async function post(url: string, body?: object) {
+  const reply = await fetch(url, { method: "POST", ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
+  const said = await reply.json().catch(() => ({}));
+  if (!reply.ok) throw new Error(typeof said.detail === "string" ? said.detail : "The switchboard did not answer.");
+  return said;
+}
