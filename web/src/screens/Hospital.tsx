@@ -1,7 +1,7 @@
 import { Hospital as HospitalIcon, Minus, Phone, Plus, RotateCcw, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Finder } from "../agents/finder";
-import type { Answer } from "../agents/reply";
+import { question, type Answer } from "../agents/reply";
 import type { City } from "../city/city";
 import { wakeSound } from "../city/sound";
 import { GROUPS, km, PLACES, type Group, type PlaceId } from "../data/places";
@@ -10,6 +10,7 @@ import { Band, count, Flaps, Mark, minus, Words, type Look } from "./parts";
 type Stage =
   | { name: "ask" }
   | { name: "asking" }
+  | { name: "here"; units: number }
   | { name: "near"; place: PlaceId; units: number }
   | { name: "none" }
   | { name: "failed"; reason: string };
@@ -20,13 +21,13 @@ export interface HospitalProps {
   openCity: (host: HTMLElement) => Promise<City>;
   /** Gives typed words to this site's own agent and returns what it said. */
   say: (words: string) => Promise<string>;
-  /** Addresses of the two hospitals, for the switch at the top. */
-  hospitals?: Partial<Record<PlaceId, string>>;
+  /** Where every site lives. One press asks all of them but this one. */
+  addresses: Partial<Record<PlaceId, string>>;
 }
 
 const MOST_UNITS = 6;
 
-export function Hospital({ home, finder, openCity, say, hospitals = {} }: HospitalProps) {
+export function Hospital({ home, finder, openCity, say, addresses }: HospitalProps) {
   const me = PLACES[home];
   const [group, setGroup] = useState<Group>("AB-");
   const [units, setUnits] = useState(2);
@@ -58,7 +59,8 @@ export function Hospital({ home, finder, openCity, say, hospitals = {} }: Hospit
   }, []);
 
   const others = (Object.keys(PLACES) as PlaceId[]).filter((id) => id !== home && id !== "register").sort((a, b) => km(home, a) - km(home, b));
-  const have = me.stock![group];
+  const sites = Object.entries(addresses) as [PlaceId, string][];
+  const hospitals = sites.filter(([id]) => PLACES[id]?.kind === "hospital");
 
   function find() {
     wakeSound();
@@ -74,7 +76,7 @@ export function Hospital({ home, finder, openCity, say, hospitals = {} }: Hospit
       }
       if (e.type === "replied") {
         setAnswers((all) => ({ ...all, [e.answer.place]: e.answer }));
-        city.current?.reply(e.answer);
+        if (e.answer.place !== home) city.current?.reply(e.answer);
       }
       if (e.type === "failed") {
         setStage({ name: "failed", reason: e.reason });
@@ -83,6 +85,10 @@ export function Hospital({ home, finder, openCity, say, hospitals = {} }: Hospit
       if (e.type === "decided" && e.decision.state === "none") {
         setStage({ name: "none" });
         city.current?.none();
+      }
+      if (e.type === "decided" && e.decision.state === "here") {
+        setStage({ name: "here", units: e.decision.units });
+        city.current?.reset();
       }
       if (e.type === "decided" && e.decision.state === "found") {
         setStage({ name: "near", place: e.decision.place, units: e.decision.units });
@@ -100,16 +106,16 @@ export function Hospital({ home, finder, openCity, say, hospitals = {} }: Hospit
   const again = () => { finder.cancel(); find(); };
 
   const wanted = `${count(units)} of ${minus(group)}`;
-  const cards = <Cards places={others} home={home} answers={answers} asked={asked} best={stage.name === "near" ? stage.place : undefined} />;
+  const cards = <Cards places={[home, ...others]} home={home} answers={answers} asked={asked} best={stage.name === "near" ? stage.place : undefined} />;
   const phones = <Phones places={[...others, "register"]} home={home} answers={answers} asked={asked} />;
 
   return (
     <div className="page">
       <div className="city" ref={host} />
       <header>
-        {stage.name === "ask" && Object.keys(hospitals).length > 1 ? (
+        {stage.name === "ask" && hospitals.length > 1 ? (
           <nav className="switch" aria-label="Which hospital is asking">
-            {(Object.entries(hospitals) as [PlaceId, string][]).map(([id, url]) => <a key={id} href={url} aria-current={id === home ? "page" : undefined}>{PLACES[id].name}</a>)}
+            {hospitals.map(([id, url]) => <a key={id} href={url} aria-current={id === home ? "page" : undefined}>{PLACES[id].name}</a>)}
           </nav>
         ) : <strong className="where"><HospitalIcon size={21} aria-hidden="true" />{me.name}</strong>}
         {(stage.name === "asking" || stage.name === "near") && !cancelling && <button className="chip" onClick={() => setCancelling(true)}><X size={19} aria-hidden="true" />Cancel request</button>}
@@ -119,7 +125,7 @@ export function Hospital({ home, finder, openCity, say, hospitals = {} }: Hospit
         <Band tone="plain" title={<Words>Cancel this request?</Words>} sub="The search stops and the screen starts again."
           actions={<><button className="main" onClick={() => setCancelling(false)}>Keep looking</button><button className="quiet" onClick={startOver}><X size={21} aria-hidden="true" />Yes, cancel it</button></>} />
       ) : stage.name === "ask" ? (
-        <Band tone="plain" title={<Words>Which blood do you need?</Words>} sub={`You have ${count(have)} of ${minus(group)} here.`}
+        <Band tone="plain" title={<Words>Which blood do you need?</Words>}
           middle={<>
             <div className="groups" role="group" aria-label="Blood group">
               {GROUPS.map((g) => <button key={g} aria-pressed={g === group} onClick={() => setGroup(g)}>{minus(g)}</button>)}
@@ -131,15 +137,18 @@ export function Hospital({ home, finder, openCity, say, hospitals = {} }: Hospit
                 <output>{units}</output>
                 <button aria-label="One more" onClick={() => setUnits(Math.min(MOST_UNITS, units + 1))}><Plus size={22} aria-hidden="true" /></button>
               </div>
-              <p>Asks {others.filter((id) => id !== "hilltop").map((id) => PLACES[id].short).join(", ")} and the National Blood Register at once.</p>
             </div>
+            <Asks sites={sites.filter(([id]) => id in PLACES && id !== home)} text={question(group, units)} />
           </>}
           actions={<>
-            <button className="main" disabled={have >= units} onClick={find}>{have >= units ? "You have enough here" : "Find blood now"}</button>
+            <button className="main" onClick={find}>Find blood now</button>
             <TypeIt say={say} />
           </>} />
       ) : stage.name === "asking" ? (
-        <Band tone="plain" title={<><Words>{`Asking everyone for ${count(units)} of`}</Words><Flaps group={group} /></>} sub="Each place’s own agent checks its stock." middle={cards} />
+        <Band tone="plain" title={<><Words>{`Asking everyone for ${count(units)} of`}</Words><Flaps group={group} /></>} sub="One agent checks your storage while the other asks every place." middle={cards} />
+      ) : stage.name === "here" ? (
+        <Band tone="good" title={<Words>You have it here</Words>} line={`${count(stage.units)} of ${minus(group)} in your own storage`} sub="Nobody else was alarmed." middle={cards}
+          actions={<button className="main" onClick={startOver}><RotateCcw size={21} aria-hidden="true" />Start again</button>} />
       ) : stage.name === "near" ? (
         <Band tone="good" key={stage.place} title={<Words>{`${PLACES[stage.place].short} is the nearest`}</Words>} line={`${count(stage.units)} of ${minus(group)}, ${km(home, stage.place)} km away`}
           sub={<Call place={stage.place} />} middle={cards} />
@@ -152,6 +161,27 @@ export function Hospital({ home, finder, openCity, say, hospitals = {} }: Hospit
       )}
     </div>
   );
+}
+
+/** What the press agrees to: which sites are asked, and in which words. */
+function Asks({ sites, text }: { sites: [PlaceId, string][]; text: string }) {
+  return (
+    <div className="asks">
+      <p>Pressing the button sends this question to {sites.length} sites, to find blood:</p>
+      <q>{text}</q>
+      <ul aria-label="Sites that will be asked">
+        {sites.map(([id, url]) => <li key={id}><strong>{PLACES[id].name}</strong><span>{new URL(url).host}</span></li>)}
+      </ul>
+    </div>
+  );
+}
+
+/** This hospital's own storage. "Could not check" never reads as "none". */
+function ownStatus(a?: Answer): [Look, string] {
+  if (!a) return ["wait", "Checking"];
+  if (a.status === "has") return ["has", `Has ${count(a.units)}`];
+  if (a.status === "no") return ["no", a.units ? `Only ${count(a.units)}` : "Has none"];
+  return ["old", a.status === "old" ? "Old stock list" : "Could not check, please look"];
 }
 
 const dial = (phone: string) => `tel:${phone.replaceAll(" ", "")}`;
@@ -174,11 +204,12 @@ function Cards({ places, home, answers, asked, best }: ListProps) {
   return (
     <ul className="cards">
       {places.map((id, i) => {
-        const [look, words] = status(id, asked.includes(id), answers[id]);
+        const own = id === home;
+        const [look, words] = own ? ownStatus(answers[id]) : status(id, asked.includes(id), answers[id]);
         return (
           <li key={id} className={id === best ? "best" : look} style={{ animationDelay: `${i * 0.12}s` }}>
-            <span className="far">{km(home, id)} km<Mark look={look} /></span>
-            <span><strong>{PLACES[id].name}</strong><span>{words}</span></span>
+            <span className="far">{own ? "Here" : `${km(home, id)} km`}<Mark look={look} /></span>
+            <span><strong>{own ? "Your own storage" : PLACES[id].name}</strong><span>{words}</span></span>
           </li>
         );
       })}

@@ -26,10 +26,8 @@ async function openCity(host: HTMLElement): Promise<City> {
   return createCity(host);
 }
 
-const hospitals = Object.fromEntries(Object.entries(addresses).filter(([id]) => PLACES[id as PlaceId]?.kind === "hospital"));
-
 createRoot(document.getElementById("root")!).render(
   PLACES[site].kind === "hospital"
-    ? <Hospital home={site} finder={new Finder(newEngine, site, addresses)} openCity={openCity} say={askOwnAgent} hospitals={hospitals} />
+    ? <Hospital home={site} finder={new Finder(newEngine, site, addresses)} openCity={openCity} say={askOwnAgent} addresses={addresses} />
     : <main className="band plain"><h1>{PLACES[site].name}</h1></main>,
 );

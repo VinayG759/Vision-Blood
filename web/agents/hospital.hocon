@@ -36,6 +36,7 @@ When a message starts with "FIND:", this hospital's own staff need blood:
 1. In one single step, call all four partner tools: <<partner_tools>>. Give each one the text after "FIND:" as its request, copied exactly, with nothing added or changed.
 2. When they have replied, answer in one sentence how many of them replied. Do not choose a place: the page shows the nearest one.
 <<stock_answer>>
+When a message starts with "OWN:" or "ALERT", call storage_agent once with the whole message, copied exactly, except that you leave out the word "OWN:". Then repeat its answer. Call nothing else.
 Never call a partner tool for a message that does not start with "FIND:".
 When a visitor asks for blood in their own words, call website_fill_request with the group and units, then tell them to check it and press the button on the page. If the group or the units are missing, ask for them.
 For any other question about stock, call website_check_stock and answer in one short sentence.
@@ -43,7 +44,26 @@ For anything else, say in one sentence that you can only help find blood.
 {partner_rules}
 {rules}
 """,
-            "tools": <<tools>>
+            "tools": <<tools>>,
+            "allow": {"to_downstream": {"sly_data": ["visit"]}}
+        },
+        {
+            "name": "storage_agent",
+            "function": {
+                "description": "Looks after the blood storage of <<name>>: checks what is there, and tells the staff when another hospital needs it.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"request": {"type": "string", "description": "The message, copied exactly."}},
+                    "required": ["request"]
+                }
+            },
+            "instructions": """
+You look after the blood storage of <<name>>, so that no person has to go and check it.
+<<stock_answer>>
+<<alert>>
+{rules}
+""",
+            "tools": ["website_check_stock"]
         }
     ]
 }

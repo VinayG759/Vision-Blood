@@ -15,17 +15,22 @@ export interface FinderEngine {
   runTurn(message: string): Promise<{ text: string }>;
 }
 
-interface TraceEvent { kind: string; phase: string; status?: string; peerOrigin?: string; responsePreview?: string }
+interface TraceEvent { kind: string; phase: string; status?: string; peerOrigin?: string; responsePreview?: string; tool?: string; resultPreview?: string }
 
 const DECIDE_AFTER_MS = 25_000;
 const NO_ONE_ANSWERED = "No agent answered.";
 
-/** One search: the agent asks, plain code reads the answers and picks the nearest. */
+/**
+ * One search, two agents at the same time: one asks the other places, one checks this hospital's own storage.
+ * Plain code reads their answers and picks the nearest. Nobody is chosen until the own storage has answered.
+ */
 class Search {
   private answers = new Map<PlaceId, Answer>();
+  private own: Answer | null = null;
   private skipped: PlaceId[] = [];
   private timedOut = false;
   private said = "waiting";
+  private reason = NO_ONE_ANSWERED;
   private readonly timer: ReturnType<typeof setTimeout>;
   over = false;
 
@@ -33,17 +38,30 @@ class Search {
     this.timer = setTimeout(() => { this.timedOut = true; this.settle(); }, DECIDE_AFTER_MS);
   }
 
-  async run(engine: FinderEngine): Promise<void> {
+  /** The finder agent: asks every other place. */
+  async askOthers(engine: FinderEngine): Promise<void> {
     if (this.over) return;
     const agreed = question(this.group, this.units);
     const notYetAsked = new Set(this.sites.keys());
     // One press agreed to these sites, this question, once each. Everything else is refused.
     engine.onConsent = async ({ peerOrigin, requestText }) => (requestText === agreed && notYetAsked.delete(peerOrigin) ? "allow" : "decline");
     engine.trace.addEventListener("event", (e) => this.hear((e as CustomEvent<TraceEvent>).detail));
-    let reason = NO_ONE_ANSWERED;
-    await engine.runTurn(`FIND: ${agreed}`).catch((e: Error) => { reason = e.message; });
-    for (const site of this.sites.values()) if (!this.answers.has(answersFor(site))) this.record({ place: answersFor(site), status: "failed", units: 0, reply: "" });
-    this.settle(reason);
+    await engine.runTurn(`FIND: ${agreed}`).catch((e: Error) => { this.reason = e.message; });
+    for (const site of this.sites.values()) if (!this.answers.has(answersFor(site))) this.record(silent(answersFor(site)));
+    this.settle();
+  }
+
+  /** The storage agent: checks this hospital's own database. It contacts no one. */
+  async checkOwn(engine: FinderEngine): Promise<void> {
+    if (this.over) return;
+    engine.onConsent = async () => "decline";
+    engine.trace.addEventListener("event", (event) => {
+      const e = (event as CustomEvent<TraceEvent>).detail;
+      if (e.kind !== "tool" || e.phase !== "end" || e.tool !== "storage_agent") return;
+      this.recordOwn(e.status === "error" ? silent(this.home) : readStockLines(this.home, this.group, this.units, e.resultPreview ?? "")[0]!);
+    });
+    await engine.runTurn(`OWN: ${question(this.group, this.units)}`).catch(() => {});
+    if (!this.own) this.recordOwn(silent(this.home));
   }
 
   private hear(e: TraceEvent): void {
@@ -51,7 +69,7 @@ class Search {
     if (this.over || !site) return;
     if (e.phase === "start") this.on({ type: "asked", place: answersFor(site) });
     if (e.phase !== "end") return;
-    if (e.status === "error") this.record({ place: answersFor(site), status: "failed", units: 0, reply: "" });
+    if (e.status === "error") this.record(silent(answersFor(site)));
     else readStockLines(site, this.group, this.units, e.responsePreview ?? "").forEach((a) => this.record(a));
     this.settle();
   }
@@ -62,16 +80,29 @@ class Search {
     this.on({ type: "replied", answer });
   }
 
-  /** Tells the page when the outcome changes. Once a place is chosen, only skip() can change it. */
-  private settle(reason = NO_ONE_ANSWERED): Decision {
-    const answers = [...this.answers.values()];
+  private recordOwn(answer: Answer): void {
+    if (this.over || this.own) return;
+    this.own = answer;
+    this.on({ type: "replied", answer });
+    this.settle();
+  }
+
+  private decision(): Decision {
+    if (this.own?.status === "has") return { state: "here", units: this.own.units };
+    if (!this.own && !this.timedOut) return { state: "waiting" };
     const pending = [...this.sites.values()].filter((s) => !this.answers.has(answersFor(s)));
-    const decision = decide(this.home, answers, pending, this.skipped, this.timedOut);
-    const heardNothing = answers.every((a) => a.status === "failed");
+    return decide(this.home, [...this.answers.values()], pending, this.skipped, this.timedOut);
+  }
+
+  /** Tells the page when the outcome changes. Once a place is chosen, only skip() can change it. */
+  private settle(): Decision {
+    const decision = this.decision();
+    const heardNothing = [...this.answers.values()].every((a) => a.status === "failed");
     const now = decision.state === "found" ? decision.place : decision.state === "none" && heardNothing ? "failed" : decision.state;
     if (this.over || now === this.said || decision.state === "waiting" || this.sites.size === 0 || this.chosen()) return decision;
     this.said = now;
-    this.on(now === "failed" ? { type: "failed", reason } : { type: "decided", decision });
+    this.on(now === "failed" ? { type: "failed", reason: this.reason } : { type: "decided", decision });
+    if (decision.state === "here") this.stop();
     return decision;
   }
 
@@ -91,6 +122,8 @@ class Search {
   }
 }
 
+const silent = (place: PlaceId): Answer => ({ place, status: "failed", units: 0, reply: "" });
+
 export class Finder {
   private current: Search | null = null;
   private readonly sites: Map<string, PlaceId>;
@@ -104,7 +137,8 @@ export class Finder {
     if (this.current) return;
     const search = (this.current = new Search(this.home, this.sites, group, units, on));
     try {
-      await search.run(await this.makeEngine());
+      const [others, own] = await Promise.all([this.makeEngine(), this.makeEngine()]);
+      await Promise.all([search.askOthers(others), search.checkOwn(own)]);
     } catch (e) {
       if (!search.over) on({ type: "failed", reason: (e as Error).message });
     }

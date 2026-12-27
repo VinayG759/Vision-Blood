@@ -1,5 +1,6 @@
 // A stand-in for the AI service that follows our agents' written rules exactly, so the wiring can be
 // tested without spending anything. It proves the plumbing, never that a real model behaves.
+import { readFileSync } from "node:fs";
 import http from "node:http";
 
 const text = (m) => (typeof m?.content === "string" ? m.content : (m?.content ?? []).map((p) => p.text ?? "").join(""));
@@ -13,6 +14,12 @@ function answer({ messages, tools = [] }) {
     if (results.length) return { content: `Asked ${results.length} places.` };
     return { calls: names.filter((n) => n.endsWith("_blood")).map((n) => [n, { request: said.slice(6) }]) };
   }
+  const helper = names.find((n) => n === "storage_agent" || n === "alert_agent");
+  if (helper && /^(OWN:|ALERT)/.test(said)) {
+    return results.length ? { content: results.at(-1) } : { calls: [[helper, { request: said.replace(/^OWN: /, "") }]] };
+  }
+  const alert = /ALERT (.+?), \d+ km away, needs (.+?)\. We have (\d+)/.exec(said);
+  if (alert) return { content: `${alert[1]} needs ${alert[2]} and we have ${alert[3]}. Please call them now.` };
   if (stock && names.includes("website_check_stock")) {
     if (!results.length) return { calls: [["website_check_stock", { group: stock[2] }]] };
     const row = /"place":\s*"(\w+)"[\s\S]*?"units":\s*(\d+)[\s\S]*?"hoursSinceUpdate":\s*(\d+)/.exec(results.at(-1));
@@ -25,11 +32,21 @@ function answer({ messages, tools = [] }) {
   return { content: "I can only help find blood." };
 }
 
+// The same made-up records the real databases are filled with.
+const places = JSON.parse(readFileSync(new URL("../../switchboard/db/places.json", import.meta.url), "utf8"));
+
 /** `slow` is how many milliseconds each answer takes, to see the page as it is with a real model. */
 export function startFakeModel(port, slow = 0) {
-  const seen = [];
+  const seen = [], stockAsked = [];
   const server = http.createServer(async (req, res) => {
     const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+    const url = new URL(req.url, "http://localhost");
+    const place = /^\/api\/stock\/(\w+)$/.exec(url.pathname)?.[1];
+    if (req.method === "GET" && place) {
+      stockAsked.push(url);
+      const group = url.searchParams.get("group");
+      return res.writeHead(200, { ...cors, "content-type": "application/json" }).end(JSON.stringify({ place, name: places[place].name, group, units: places[place].stock[group], hoursSinceUpdate: 1 }));
+    }
     if (req.method !== "POST") return res.writeHead(204, cors).end();
     let raw = "";
     for await (const chunk of req) raw += chunk;
@@ -44,5 +61,5 @@ export function startFakeModel(port, slow = 0) {
     res.writeHead(200, { ...cors, "content-type": "text/event-stream" });
     res.end(chunk({ role: "assistant", ...delta }, null) + chunk({}, a.calls ? "tool_calls" : "stop") + "data: [DONE]\n\n");
   });
-  return new Promise((ok) => server.listen(port, () => ok({ seen, close: () => new Promise((r) => { server.closeAllConnections(); server.close(r); }) })));
+  return new Promise((ok) => server.listen(port, () => ok({ seen, stockAsked, close: () => new Promise((r) => { server.closeAllConnections(); server.close(r); }) })));
 }

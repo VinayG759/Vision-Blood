@@ -1,13 +1,9 @@
-// The one action every site shares: how many units of a blood group it holds. STOCK is written by the build.
-import { STOCK } from "./stock.js";
-
-export function checkStock({ group }) {
-  return STOCK.map(({ units, ...place }) => ({ place: place.place, name: place.name, group, units: units[group], hoursSinceUpdate: place.hoursSinceUpdate }));
-}
+// The one action every site shares: how many units of a blood group are in its own database now.
+import { STOCK_AT } from "./stock.js";
 
 export const stockAction = {
   name: "check_stock",
-  description: "Read how many units of one blood group are in stock now, and how many hours ago that was updated. Changes nothing.",
+  description: "Read from this place's own database how many units of one blood group are in stock now, and how many hours ago they were counted. Changes nothing.",
   effect: "read",
   inputSchema: {
     type: "object",
@@ -15,5 +11,14 @@ export const stockAction = {
     required: ["group"],
     additionalProperties: false,
   },
-  execute: checkStock,
+  // Which visitor's copy of the stock to read. It travels outside the messages, so no AI ever sees it.
+  slyData: { reads: ["visit"] },
+  async execute({ group }, { slyData }) {
+    const at = new URL(STOCK_AT);
+    at.searchParams.set("group", group);
+    if (slyData?.visit) at.searchParams.set("visit", slyData.visit);
+    const response = await fetch(at);
+    if (!response.ok) throw new Error("The stock list cannot be read right now.");
+    return response.json();
+  },
 };

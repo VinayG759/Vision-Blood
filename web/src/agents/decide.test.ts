@@ -10,7 +10,6 @@ describe("km", () => {
     expect((["eastside", "riverside", "northgate", "hilltop"] as const).map((p) => km("lakeside", p))).toEqual([4, 5, 6, 9]);
     expect((["lakeside", "riverside", "hilltop", "eastside"] as const).map((p) => km("northgate", p))).toEqual([6, 7, 9, 10]);
   });
-  it("gives the register no stock of its own", () => expect(PLACES.register.stock).toBeUndefined());
 });
 
 describe("decide", () => {
