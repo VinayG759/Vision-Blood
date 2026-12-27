@@ -19,6 +19,18 @@ export async function addresses(env) {
   return all[env];
 }
 
+/** What the host must send with each file, from "Static hosting" in the organisers' guide. */
+function hosting(network) {
+  const header = (key, value) => (source) => ({ source, headers: [{ key, value }] });
+  const publicFile = header("Access-Control-Allow-Origin", "*");
+  return {
+    headers: [
+      ...["/agent-manifest.json", `/${network}.network.json`, "/links.json", "/agent-mcp.json", "/.well-known/(.*)"].map(publicFile),
+      header("Content-Security-Policy", "default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'")("/runtime/sandbox-worker.js"),
+    ],
+  };
+}
+
 export async function buildAgentFiles(site, env, out) {
   const at = await addresses(env);
   const me = PLACES[site];
@@ -70,6 +82,7 @@ export async function buildAgentFiles(site, env, out) {
   await Promise.all([
     writeFile(path.join(out, `${name}.hocon`), hocon + "\n"),
     writeFile(path.join(out, "agent-manifest.json"), json(manifest)),
+    writeFile(path.join(out, "vercel.json"), json(hosting(name))),
     writeFile(path.join(out, "links.json"), json({ version: 1, networks: { [name]: {} } })),
     writeFile(path.join(out, "bridge", "stock.js"), `export const STOCK_AT = ${JSON.stringify(`${at.switchboard}/api/stock/${answersFor.id}`)};\n`),
     cp(source("agents", "stock-action.js"), path.join(out, "bridge", "stock-action.js")),

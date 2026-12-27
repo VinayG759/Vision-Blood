@@ -42,6 +42,14 @@ describe.each(SITES)("%s", (site) => {
     vi.unstubAllGlobals();
   });
 
+  test("tells the host which files other sites may read, and no others", async () => {
+    const { headers } = JSON.parse(await readFile(path.join(out, site, "vercel.json"), "utf8"));
+    const open = headers.filter((h) => h.headers.some((x) => x.key === "Access-Control-Allow-Origin")).map((h) => h.source);
+    expect(open.sort()).toEqual(["/.well-known/(.*)", "/agent-manifest.json", "/agent-mcp.json", "/links.json", `/${site}_blood.network.json`].sort());
+    const worker = headers.find((h) => h.source === "/runtime/sandbox-worker.js").headers[0];
+    expect(worker).toEqual({ key: "Content-Security-Policy", value: "default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'" });
+  });
+
   test("has two agents, each with its own job", async () => {
     const agents = (await network(site)).tools.filter((a) => a.instructions);
     expect(agents.map((a) => a.name)).toEqual(HOSPITALS.includes(site) ? ["blood_finder", "storage_agent", "outside_reader"] : [`${site}_desk`, "alert_agent"]);

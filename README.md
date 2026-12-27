@@ -1,0 +1,57 @@
+# Blood in an emergency
+
+When a hospital runs out of a blood group, someone starts phoning around. Here, one press makes the hospital's agent ask the agents of every other hospital, blood bank and the blood register at once. The nearest place that has the blood gets a red alarm on its screen, calls the hospital by voice, and sends it.
+
+Every place, name, phone number and stock count is made up.
+
+## How it works
+
+1. **One press, two agents.** The hospital's `blood_finder` asks four other websites the same question. At the same time its `storage_agent` checks the hospital's own database. If the blood is already there, nobody else is told.
+2. **Each site answers for itself.** Every site has its own agent, its own web address and its own PostgreSQL database.
+3. **Plain code picks the place, not AI:** the nearest one whose stock is enough and less than a day old. AI never ranks patients or decides which blood is safe.
+4. **People agree by voice.** The nearest place's screen rings, its agent writes one line for the staff, and they call. The hospital answers in the browser. If nobody calls in 45 seconds and another place has the blood, that one is told next.
+
+**Connect your own site** asks any website that follows the [open agentic web](https://github.com/cognizant-ai-labs/agentic-web) specification. It checks the site's files, sends the one question you see, and shows the reply word for word. An outside site is marked "not verified" and is never used in an emergency.
+
+## The parts
+
+| Folder | What it is |
+|---|---|
+| `web/` | The five websites, built from one React page. `web/agents/` holds what each agent is told. |
+| `web/toolkit/` | The organisers' runtime and build scripts, unchanged. |
+| `switchboard/` | A FastAPI server: the private room each visitor's screens share, the databases, and the AI requests. |
+
+| Site | Agents |
+|---|---|
+| Lakeside Hospital, Northgate Hospital | `blood_finder`, `storage_agent`, `outside_reader` |
+| Eastside Blood Bank, Riverside Blood Bank, National Blood Register | a stock desk and `alert_agent` |
+
+## What is sent where
+
+- The hospital's page shows the four sites and the exact question before anything is sent.
+- Messages go to the AI service through our server, so its key never reaches a browser. With your own key they go straight from your browser to the service you chose, and the key stays in that browser. You can delete it on the same page.
+- No patient name or detail is asked for.
+- A voice call goes directly between the two browsers. Our server only connects them.
+
+## Run it on your computer
+
+You need Node.js 24, [uv](https://docs.astral.sh/uv/), Google Chrome and PostgreSQL installed. The project starts its own database server on port 5433 and leaves any other one alone.
+
+```
+cd web
+npm install
+npm run dev:all -- --fake
+```
+
+Open http://localhost:8101, press **Connect a phone**, and open Eastside in a second window. `--fake` replaces the AI with a script, so it is free. For real agents, copy `switchboard/.env.example` to `switchboard/.env`, fill in the key, and leave out `--fake`.
+
+## Tests
+
+```
+cd web && npm test
+cd switchboard && uv run pytest
+```
+
+## Credits
+
+The runtime in `web/toolkit/` is from the organisers' repository, under Apache 2.0. City models: KayKit City Builder Bits by Kay Lousberg, CC0. Icons: Lucide. Font: Barlow.
