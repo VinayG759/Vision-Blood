@@ -12,13 +12,13 @@ After the `"link_labels"` line:
     "link_slots": {"outside_site": {"description": "The visitor's own site, for one question."}},
 ```
 
-In the instructions of `blood_finder`, after the `FIND:` steps and before `<<stock_answer>>`:
+In the instructions of `blood_finder`, on the line before `When a message starts with "OWN:"`:
 
 ```
 When a message starts with "OUTSIDE:", call outside_reader once with the text after "OUTSIDE:", copied exactly, and call nothing else. Then answer "Asked."
 ```
 
-After the `blood_finder` agent, inside the same `"tools"` list:
+As the last agent in the `"tools"` list, after `storage_agent` (put a comma after its closing brace):
 
 ```
         {
@@ -82,7 +82,7 @@ and register it beside `fillRequest`, in the same `if` for hospitals.
 
 ```js
 agentTools: hospital ? [...actions, "record_reply"] : actions
-tools: JSON.stringify([...actions.map((a) => `website_${a}`), ...urls, ...(hospital ? ["outside_reader"] : [])])
+tools: JSON.stringify([...actions.map((a) => `website_${a}`), "storage_agent", ...urls, ...(hospital ? ["outside_reader"] : [])])
 ```
 
 ## 4. `web/src/agents/engine.ts`
@@ -94,5 +94,6 @@ type is too narrow: `Promise<FinderEngine & OutsideEngine>`.
 
 - Plain code, not the agent, decides what may be sent: this one site, this exact question, once (`askSite`).
 - `readRecord` drops a reading whose quote is not in the reply, or whose number is not in the quote.
+- `outside_reader` has no `allow` block, so the visitor's `visit` number never goes to an outside site.
 - `outside_reader` cannot ask another place or fill in the request. The page must not mount the hospital's request
   form while Connect is open, because the front agent could still be talked into `fill_request`.
