@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { chromium } from "playwright-core";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { readStockLines, question } from "../src/agents/reply.ts";
 import { decide } from "../src/agents/decide.ts";
@@ -49,3 +50,65 @@ test.each(SITES)("the organisers' partner check accepts %s, asked from a strange
   expect(stdout).toMatch(/check_stock/);
   expect(stdout).not.toMatch(/ERROR/);
 }, 30_000);
+
+/** The real page, used as a person would. */
+async function onPage(use) {
+  const page = await sites.browser.newPage({ viewport: { width: 1366, height: 768 } });
+  try {
+    await page.goto("http://localhost:8101/");
+    await use(page);
+  } finally {
+    await page.close();
+  }
+}
+
+test("on the real page one press ends with the nearest place and its number", () => onPage(async (page) => {
+  await page.getByRole("button", { name: "Find blood now" }).click();
+  await page.getByRole("heading", { name: "Eastside is the nearest" }).waitFor({ timeout: 20_000 });
+  expect(await page.getByRole("link", { name: "Call 000 555 0187" }).count()).toBe(1);
+  await page.locator(".label.near", { hasText: "Eastside" }).waitFor({ timeout: 10_000 });
+}), 40_000);
+
+test("typed words fill the request through the site's own agent, and ask no one", () => onPage(async (page) => {
+  await page.getByLabel("Or type it").fill("We need 3 units of B- now");
+  await page.keyboard.press("Enter");
+  await page.getByText("Check the request and press the button.").waitFor({ timeout: 20_000 });
+  expect(await page.getByRole("button", { name: "B−", exact: true }).getAttribute("aria-pressed")).toBe("true");
+  expect(await page.locator("output").innerText()).toBe("3");
+  expect(await page.getByRole("button", { name: "Find blood now" }).count()).toBe(1);
+}), 40_000);
+
+test("with the AI service down the page says so and shows every number", () => onPage(async (page) => {
+  await page.route("http://localhost:8790/**", (r) => r.abort());
+  await page.getByRole("button", { name: "Find blood now" }).click();
+  await page.getByRole("heading", { name: "The agents are not answering" }).waitFor({ timeout: 40_000 });
+  expect(await page.locator(".phones a").count()).toBe(5);
+}), 60_000);
+
+test("a place whose site hangs is 'No answer', the next nearest is chosen, and no box pops up", () => onPage(async (page) => {
+  await page.route("http://localhost:8103/bridge/**", () => {}); // never replies
+  await page.getByRole("button", { name: "Find blood now" }).click();
+  await page.getByRole("heading", { name: "Riverside is the nearest" }).waitFor({ timeout: 22_000 });
+  expect(await page.getByRole("listitem").first().innerText()).toMatch(/Eastside[\s\S]*No answer/);
+  expect(await page.locator("dialog").count()).toBe(0);
+}), 40_000);
+
+test("the agent code is ready before the press", () => onPage(async (page) => {
+  await page.waitForLoadState("networkidle");
+  const loaded = await page.evaluate(() => performance.getEntriesByType("resource").some((r) => r.name.endsWith("/runtime/engine.js")));
+  expect(loaded).toBe(true);
+}), 20_000);
+
+test("a computer with no graphics chip still searches at once, without the 3D", async () => {
+  const slow = await chromium.launch({ channel: "chrome", args: ["--disable-gpu"] });
+  try {
+    const page = await slow.newPage({ viewport: { width: 1280, height: 900 } });
+    await page.goto("http://localhost:8101/");
+    await page.locator(".label.you").waitFor({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Find blood now" }).click({ timeout: 2_000 });
+    await page.getByRole("heading", { name: "Eastside is the nearest" }).waitFor({ timeout: 10_000 });
+    await page.locator(".no-3d .label.near", { hasText: "Eastside" }).waitFor({ timeout: 10_000 });
+  } finally {
+    await slow.close();
+  }
+}, 40_000);

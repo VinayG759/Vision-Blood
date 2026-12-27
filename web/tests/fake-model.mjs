@@ -18,16 +18,23 @@ function answer({ messages, tools = [] }) {
     const row = /"place":\s*"(\w+)"[\s\S]*?"units":\s*(\d+)[\s\S]*?"hoursSinceUpdate":\s*(\d+)/.exec(results.at(-1));
     return { content: row ? `STOCK ${row[1]} ${stock[2]} ${row[2]} ${row[3]}` : `I could not read my stock. ${results.at(-1).slice(0, 120)}` };
   }
+  const need = /need (\d+) units? of ((?:AB|A|B|O)[+-])/.exec(said);
+  if (need && names.includes("website_fill_request")) {
+    return results.length ? { content: "Check the request and press the button." } : { calls: [["website_fill_request", { group: need[2], units: Number(need[1]) }]] };
+  }
   return { content: "I can only help find blood." };
 }
 
-export function startFakeModel(port, seen = []) {
+/** `slow` is how many milliseconds each answer takes, to see the page as it is with a real model. */
+export function startFakeModel(port, slow = 0) {
+  const seen = [];
   const server = http.createServer(async (req, res) => {
     const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
     if (req.method !== "POST") return res.writeHead(204, cors).end();
     let raw = "";
     for await (const chunk of req) raw += chunk;
     const body = JSON.parse(raw);
+    if (slow) await new Promise((r) => setTimeout(r, slow * (0.6 + Math.random())));
     const a = answer(body);
     seen.push({ body, answer: a, key: req.headers.authorization ?? "" });
     const delta = a.calls

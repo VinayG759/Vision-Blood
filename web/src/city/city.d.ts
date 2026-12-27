@@ -1,0 +1,18 @@
+import type { Answer } from "../agents/reply";
+import type { Group, PlaceId } from "../data/places";
+
+export interface City {
+  setHome(id: PlaceId): void;
+  need(group: Group, units: number, groupIndex: number): void;
+  ask(id: PlaceId): void;
+  reply(answer: Answer): void;
+  highlight(id: PlaceId, units: number): void;
+  none(): void;
+  ring(id: PlaceId): void;
+  talk(id: PlaceId): void;
+  ride(from: PlaceId, to: PlaceId): void;
+  reset(): void;
+  destroy(): void;
+  speed(): { tier: number; distance: number };
+}
+export function createCity(host: HTMLElement): City;
