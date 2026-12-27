@@ -19,6 +19,8 @@ log = logging.getLogger(__name__)
 HOUR, DAY = 3600, 24 * 3600
 ALLOWANCE = "Today's free allowance is used up. To keep going, add your own key in AI model settings."
 NO_ANSWER = "The AI service did not answer. Please try again."
+# What the visitor is told when the AI service refuses: no credit left on our key, or too busy.
+REFUSALS = {402: (429, ALLOWANCE), 429: (429, NO_ANSWER)}
 
 
 class Allowance:
@@ -98,7 +100,8 @@ class ModelProxy:
         if reply.status_code != 200:
             await reply.aclose()
             log.warning("AI service refused with status %s", reply.status_code)
-            return PlainTextResponse(NO_ANSWER, 429 if reply.status_code == 429 else 502)
+            status, text = REFUSALS.get(reply.status_code, (502, NO_ANSWER))
+            return PlainTextResponse(text, status)
         return StreamingResponse(reply.aiter_raw(), media_type=reply.headers.get("content-type"),
                                  headers={"cache-control": "no-store", "x-accel-buffering": "no"},
                                  background=BackgroundTask(reply.aclose))

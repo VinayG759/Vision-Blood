@@ -152,3 +152,8 @@ def test_too_big_or_broken_bodies_are_refused():
     assert post(provider, big).status_code == 413
     assert post(provider, ["not", "an", "object"]).status_code == 400
     assert provider.seen == []
+
+
+def test_running_out_of_credit_says_how_to_go_on():
+    answer = post(Provider(status=402, body="Insufficient funds"))
+    assert answer.status_code == 429 and answer.text == ALLOWANCE
