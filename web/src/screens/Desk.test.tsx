@@ -1,0 +1,296 @@
+// @vitest-environment jsdom
+import { act, cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import * as sound from "../city/sound";
+import type { Group, PlaceId } from "../data/places";
+import type { BloodRequest, RoomNow } from "../room/room";
+import { Desk } from "./Desk";
+
+vi.mock("../city/sound", () => ({ wakeSound: vi.fn(), beep: vi.fn(), ring: vi.fn((tones: () => void) => tones()), stopRinging: vi.fn() }));
+
+const user = userEvent.setup();
+const units: Record<string, number> = { "A+": 5, "A-": 2, "B+": 6, "B-": 1, "AB+": 4, "AB-": 3, "O+": 8, "O-": 0 };
+let hear: (now: RoomNow) => void, send: ReturnType<typeof vi.fn>, say: ReturnType<typeof vi.fn>, readStock: ReturnType<typeof vi.fn>, vibrate: ReturnType<typeof vi.fn>, wakeLock: ReturnType<typeof vi.fn>, release: ReturnType<typeof vi.fn>, microphone: ReturnType<typeof vi.fn>, stopTrack: ReturnType<typeof vi.fn>;
+const live = (requests: BloodRequest[] = []): RoomNow => ({ link: "live", requests, present: ["eastside"] });
+let now: RoomNow, signals: any[], signal: (data: unknown) => Promise<void>;
+const room = {
+  on(listener: (now: RoomNow) => void) { hear = listener; listener(now); return () => {}; },
+  signal: (_id: string, data: any) => { signals.push(data); return true; },
+  onSignal(listener: (id: string, data: unknown) => void) { signal = (data) => act(async () => { listener("a1", data); await new Promise((d) => setTimeout(d, 5)); }); return () => {}; },
+  ice: async () => [],
+  send: (...sent: unknown[]) => (send as unknown as (...a: unknown[]) => boolean)(...sent),
+};
+const request = (state: BloodRequest["state"] = "sent", more: Partial<BloodRequest> = {}): BloodRequest => ({ id: "a1", from: "lakeside", to: "eastside", for_place: "eastside", group: "AB-", units: 2, state, ...more });
+const tell = (next: RoomNow) => act(async () => { now = next; hear(next); });
+/** Long enough for two painted frames. */
+const painted = () => act(() => new Promise((done) => setTimeout(done, 60)));
+const title = () => screen.getByRole("heading").textContent!.trim();
+const press = (name: string | RegExp) => user.click(screen.getByRole("button", { name }));
+
+function open(site: PlaceId = "eastside", theRoom: typeof room | null = room) {
+  render(<Desk site={site} room={theRoom as never} readStock={readStock as (g: Group) => Promise<number>} say={say as (w: string) => Promise<string>} />);
+}
+async function onShift(...requests: BloodRequest[]) {
+  now = live(requests);
+  open(requests[0]?.to);
+  await press("Start shift");
+  await painted();
+}
+
+beforeEach(() => {
+  now = live();
+  signals = [];
+  send = vi.fn(() => true);
+  say = vi.fn(async () => "Lakeside needs 2 units of AB negative and we have 3. Please call them now.");
+  readStock = vi.fn(async (group: Group) => units[group]!);
+  vibrate = vi.fn();
+  release = vi.fn(async () => {});
+  wakeLock = vi.fn(async () => ({ release }));
+  stopTrack = vi.fn();
+  microphone = vi.fn(async () => ({ getTracks: () => [{ stop: stopTrack }] }));
+  Object.assign(navigator, { vibrate, wakeLock: { request: wakeLock } });
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: microphone } });
+  vi.clearAllMocks();
+});
+afterEach(cleanup);
+
+test("one tap starts the shift: sound, vibration, screen awake, microphone", async () => {
+  open();
+  expect(title()).toBe("Start your shift");
+  expect(screen.getByText("Made-up places and stock")).toBeTruthy();
+  await press("Start shift");
+  expect(title()).toBe("You are on shift");
+  expect(sound.wakeSound).toHaveBeenCalled();
+  expect(vibrate).toHaveBeenCalled();
+  expect(wakeLock).toHaveBeenCalledWith("screen");
+  expect(microphone).toHaveBeenCalledWith({ audio: true });
+  expect(stopTrack).toHaveBeenCalled();
+});
+
+test("shows its own stock on shift, and a count that cannot be read is never a zero", async () => {
+  readStock.mockImplementation(async (g: Group) => { if (g === "AB-") throw new Error("down"); return units[g]!; });
+  await onShift();
+  const cells = screen.getAllByRole("listitem").map((li) => li.textContent);
+  expect(cells).toEqual(["A+5", "A−2", "B+6", "B−1", "AB+4", "AB−?", "O+8", "O−0"]);
+  expect(screen.getByText(/could not be read/)).toBeTruthy();
+});
+
+test("the shift starts even when the microphone and the wake lock are refused", async () => {
+  microphone.mockRejectedValue(new Error("no"));
+  wakeLock.mockRejectedValue(new Error("no"));
+  await onShift(request());
+  expect(title()).toBe("AB− needed now");
+});
+
+test("without a shift the alarm is not claimed: nothing is sent to the hospital", async () => {
+  now = live([request()]);
+  open();
+  await painted();
+  expect(title()).toBe("Start your shift");
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("the alarm: who, how far, how many, and the number to press", async () => {
+  await onShift(request());
+  expect(title()).toBe("AB− needed now");
+  expect(screen.getByText("Lakeside Hospital, 4 km. They need 2 units. You have 3.")).toBeTruthy();
+  expect(sound.ring).toHaveBeenCalled();
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledWith("a1", "alarm_on");
+  await press("Call 000 555 0142");
+  expect(send).toHaveBeenLastCalledWith("a1", "call");
+});
+
+test("alarm_on is sent only after the alarm is on the screen", async () => {
+  await onShift();
+  const seen: string[] = [];
+  send.mockImplementation(() => { seen.push(title()); return true; });
+  now = live([request()]);
+  act(() => hear(now));
+  expect(send).not.toHaveBeenCalled();
+  await painted();
+  expect(seen).toEqual(["AB− needed now"]);
+});
+
+test("the agent gets the real facts and its answer is shown as its own line", async () => {
+  await onShift(request());
+  expect(say).toHaveBeenCalledTimes(1);
+  expect(say).toHaveBeenCalledWith("ALERT Lakeside Hospital, 4 km away, needs 2 units of AB-. We have 3. Phone 000 555 0142.");
+  expect(screen.getByText("Eastside’s agent")).toBeTruthy();
+  expect(screen.getByText(/Please call them now/)).toBeTruthy();
+});
+
+test.each([["fails", () => Promise.reject(new Error("no credit"))], ["never answers", () => new Promise<string>(() => {})]])("the alarm is complete when the agent %s", async (_, answer) => {
+  say.mockImplementation(answer);
+  await onShift(request());
+  expect(title()).toBe("AB− needed now");
+  expect(send).toHaveBeenCalledWith("a1", "alarm_on");
+  expect(screen.queryByText("Eastside’s agent")).toBeNull();
+});
+
+test("the alarm does not wait for the stock, and says so when it cannot be read", async () => {
+  readStock.mockRejectedValue(new Error("down"));
+  await onShift(request());
+  expect(screen.getByText("Lakeside Hospital, 4 km. They need 2 units. Your stock list cannot be read, so check the fridge.")).toBeTruthy();
+  expect(say.mock.calls[0]![0]).toBe("ALERT Lakeside Hospital, 4 km away, needs 2 units of AB-. Phone 000 555 0142.");
+});
+
+test("two hospitals: both shown in the order they asked, each with its own button", async () => {
+  await onShift(request(), request("sent", { id: "b2", from: "northgate", group: "B-", units: 1 }));
+  expect(title()).toBe("2 hospitals need blood");
+  const rows = screen.getAllByRole("listitem");
+  expect(rows.map((r) => within(r).getByText(/Hospital$/).textContent)).toEqual(["Lakeside Hospital", "Northgate Hospital"]);
+  expect(rows[1]!.textContent).toContain("10 km. Needs 1 unit of B−. You have 1.");
+  expect(send.mock.calls).toEqual([["a1", "alarm_on"], ["b2", "alarm_on"]]);
+  await press("Call 000 555 0119");
+  expect(send).toHaveBeenLastCalledWith("b2", "call");
+});
+
+test("a second hospital asking during a call is shown, but not told that the alarm is on", async () => {
+  await onShift(request("talking"), request("sent", { id: "b2", from: "northgate", units: 1 }));
+  expect(title()).toBe("Lakeside is on the line");
+  expect(screen.getByText("Northgate also needs 1 unit of AB−. It comes up next.")).toBeTruthy();
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("requests to other places are never shown here", async () => {
+  await onShift();
+  await tell(live([request("sent", { to: "riverside", for_place: "riverside" })]));
+  expect(title()).toBe("You are on shift");
+});
+
+test("from the call to the delivery", async () => {
+  await onShift(request("alarm_on"));
+  await tell(live([request("calling")]));
+  expect(title()).toBe("Calling Lakeside…");
+  expect(sound.stopRinging).toHaveBeenCalled();
+  await press("Hang up");
+  expect(send).toHaveBeenLastCalledWith("a1", "hang_up");
+  await tell(live([request("talking")]));
+  expect(title()).toBe("Lakeside is on the line");
+  await tell(live([request("confirmed")]));
+  expect(title()).toBe("Did Lakeside say yes?");
+  await press("They will collect it");
+  expect(send).toHaveBeenLastCalledWith("a1", "collect");
+  await press("They no longer need it");
+  expect(send).toHaveBeenLastCalledWith("a1", "not_needed");
+  await press("We are bringing it");
+  expect(send).toHaveBeenLastCalledWith("a1", "on_the_way");
+  await tell(live([request("on_the_way")]));
+  expect(title()).toBe("On the way to Lakeside");
+  readStock.mockResolvedValue(1);
+  await tell(live([request("received")]));
+  expect(title()).toBe("Lakeside received it");
+  expect(screen.getByText("Thank you. You have 1 unit of AB− left.")).toBeTruthy();
+  await press("Back to shift");
+  expect(title()).toBe("You are on shift");
+});
+
+test("they collect it: this side says when it was taken", async () => {
+  await onShift(request("collecting"));
+  expect(title()).toBe("Lakeside is coming");
+  await press("They took it");
+  expect(send).toHaveBeenLastCalledWith("a1", "received");
+});
+
+test("not needed after the call goes straight back to the shift", async () => {
+  await onShift(request("confirmed"));
+  await tell(live([request("not_needed")]));
+  expect(title()).toBe("You are on shift");
+});
+
+test("stand down when the hospital moved on, naming the place only if it was really asked", async () => {
+  await onShift(request("alarm_on"));
+  await tell(live([request("moved_on")]));
+  expect(title()).toBe("You can stand down");
+  expect(screen.getByText("There was no answer here, so Lakeside moved on.")).toBeTruthy();
+  await tell(live([request("moved_on"), request("sent", { id: "c3", to: "riverside", for_place: "riverside" })]));
+  expect(screen.getByText("There was no answer here, so Lakeside asked Riverside.")).toBeTruthy();
+});
+
+test("a cancelled request says so", async () => {
+  await onShift(request("alarm_on"));
+  await tell(live([request("cancelled")]));
+  expect(screen.getByText("Lakeside cancelled its request.")).toBeTruthy();
+});
+
+test("connection lost during an alarm: the real phone number, then the current state again", async () => {
+  await onShift(request("alarm_on"));
+  await tell({ ...live([request("alarm_on")]), link: "lost" });
+  expect(title()).toBe("Connection lost");
+  expect(screen.getByText("Call Lakeside.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Call 000 555 0142" }).getAttribute("href")).toBe("tel:0005550142");
+  await tell(live([request("moved_on")]));
+  expect(title()).toBe("You can stand down");
+});
+
+test("connection lost with nothing waiting: says that no alarm can ring", async () => {
+  await onShift();
+  await tell({ ...live(), link: "lost" });
+  expect(title()).toBe("Connection lost");
+  expect(screen.getByText(/The alarm cannot ring until it is back/)).toBeTruthy();
+});
+
+test.each([["connecting", "Connecting…"], ["ended", "This link has ended"]] as const)("while the room is %s it does not claim to be on shift", async (link, words) => {
+  now = { ...live(), link };
+  open();
+  await press("Start shift");
+  expect(title()).toBe(words);
+});
+
+test("opened without a hospital's link, it says that nothing can ring here", async () => {
+  open("eastside", null);
+  await press("Start shift");
+  expect(title()).toBe("No hospital is connected");
+});
+
+test("the register passes it on to Hilltop, then confirms with the hospital", async () => {
+  readStock.mockResolvedValue(2);
+  await onShift(request("sent", { to: "register", for_place: "hilltop" }));
+  expect(title()).toBe("Call Hilltop now");
+  expect(screen.getByText("Lakeside Hospital needs 2 units of AB−. Hilltop has 2, but no website of its own.")).toBeTruthy();
+  expect(screen.getByText("The register’s agent")).toBeTruthy();
+  expect(say.mock.calls[0]![0]).toBe("ALERT Lakeside Hospital, 9 km away, needs 2 units of AB-. Hilltop Blood Bank has 2. Phone 000 555 0142.");
+  expect(screen.getByRole("link", { name: "Call 000 555 0154" }).getAttribute("href")).toBe("tel:0005550154");
+  expect(send).toHaveBeenCalledWith("a1", "alarm_on");
+  await press("Then call Lakeside");
+  expect(send).toHaveBeenLastCalledWith("a1", "call");
+});
+
+test("ending the shift lets the screen sleep again", async () => {
+  await onShift();
+  await press("End shift");
+  expect(title()).toBe("Start your shift");
+  expect(release).toHaveBeenCalled();
+});
+
+test("without a microphone the two agree by tapping, and it still finishes", async () => {
+  microphone.mockRejectedValue(new Error("no"));
+  await onShift(request("talking"));
+  expect(title()).toBe("No voice on this call");
+  expect(signals).toContainEqual({ type: "text" });
+  await press("We have it. Do you still need it?");
+  expect(signals).toContainEqual({ type: "say", words: "still_need" });
+  expect(screen.getByText("Waiting for Lakeside to tap an answer.")).toBeTruthy();
+  await signal({ type: "say", words: "yes" });
+  expect(screen.getByText("Yes, bring it here.")).toBeTruthy();
+  send.mockClear();
+  await press("We are on our way");
+  expect(send.mock.calls).toEqual([["a1", "hang_up"], ["a1", "on_the_way"]]);
+});
+
+test("tapping no stands this side down", async () => {
+  microphone.mockRejectedValue(new Error("no"));
+  await onShift(request("talking"));
+  await signal({ type: "say", words: "no" });
+  send.mockClear();
+  await press("OK, stand down");
+  expect(send.mock.calls).toEqual([["a1", "hang_up"], ["a1", "not_needed"]]);
+});
+
+test("while the voice is connecting it says so", async () => {
+  await onShift(request("talking"));
+  expect(screen.getByText("Connecting the voice…")).toBeTruthy();
+  expect(screen.queryByRole("timer")).toBeNull();
+});
