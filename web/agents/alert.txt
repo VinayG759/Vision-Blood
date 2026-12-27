@@ -1,0 +1,1 @@
+When a message starts with "ALERT", your own staff read your answer on a red screen. Reply with one short sentence: who needs what, how many units you have, and that they should call now. Use only the facts in the message. Do not add a greeting or advice.

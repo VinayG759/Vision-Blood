@@ -29,6 +29,7 @@ class Settings:
         return cls(
             site_origins=[o.strip().rstrip("/") for o in origins.split(",") if o.strip()],
             otari_api_key=os.environ.get("OTARI_API_KEY", "").strip(),
+            otari_url=os.environ.get("OTARI_URL", "").strip() or cls.otari_url,
             llm_model=os.environ.get("LLM_MODEL", "").strip(),
             database_urls={p: os.environ[f"DATABASE_URL_{p.upper()}"] for p in PLACES if os.environ.get(f"DATABASE_URL_{p.upper()}")},
             **{n: int(os.environ[n.upper()]) for n in numbers if os.environ.get(n.upper())},

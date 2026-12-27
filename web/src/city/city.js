@@ -74,7 +74,7 @@ export function createCity(host) {
   function solve() {
     if (!shot) return;
     const narrow = W <= 800, one = shot.places.length === 1, side = narrow ? 50 : 78;
-    const free = { l: one ? 20 : side, r: W - (one ? 20 : side), t: H < 330 ? 74 : narrow ? 58 : 138, b: H - 14 };
+    const free = { l: one ? 20 : side, r: W - (one ? 20 : side), t: H <= 380 ? 74 : 138, b: H - 14 };
     free.b = Math.max(free.t + 60, free.b);
     const points = [];
     for (const p of shot.places) {

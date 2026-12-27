@@ -24,6 +24,27 @@ test("lakeside asks all four at once and Eastside is the nearest with AB-", asyn
   expect(decide("lakeside", answers, [], [], false)).toEqual({ state: "found", place: "eastside", units: 3, km: 4 });
 }, 30_000);
 
+test("the storage agent reads this hospital's own stock and contacts no one", async () => {
+  const run = await say(sites.browser, "lakeside", `OWN: ${question("O+", 2)}`);
+  expect(run.asked).toEqual([]);
+  const [, reply] = run.helpers.find(([tool]) => tool === "storage_agent");
+  expect(readStockLines("lakeside", "O+", 2, reply)[0]).toMatchObject({ status: "has", units: 12 });
+}, 30_000);
+
+test("the visitor's own copy of the stock is read at every site, and no AI sees which", async () => {
+  model.stockAsked.length = 0;
+  await say(sites.browser, "lakeside", `FIND: ${question("AB-", 2)}`, "all", "visit-7");
+  await say(sites.browser, "lakeside", `OWN: ${question("AB-", 2)}`, "all", "visit-7");
+  expect(model.stockAsked.map((u) => u.searchParams.get("visit"))).toEqual(Array(5).fill("visit-7"));
+  expect(JSON.stringify(model.seen)).not.toContain("visit-7");
+}, 30_000);
+
+test.each(["eastside", "northgate"])("%s's second agent writes the alarm for its staff", async (site) => {
+  const run = await say(sites.browser, site, "ALERT Lakeside Hospital, 4 km away, needs 2 units of AB-. We have 3 units.");
+  const helper = site === "northgate" ? "storage_agent" : "alert_agent";
+  expect(run.helpers.find(([tool]) => tool === helper)[1]).toContain("Lakeside Hospital needs 2 units of AB- and we have 3");
+}, 30_000);
+
 test("northgate finds Riverside, so any hospital can ask", async () => {
   const answers = read(await say(sites.browser, "northgate", `FIND: ${question("AB-", 2)}`), "AB-", 2);
   expect(decide("northgate", answers, [], [], false)).toMatchObject({ state: "found", place: "riverside" });
@@ -69,6 +90,19 @@ test("on the real page one press ends with the nearest place and its number", ()
   await page.locator(".label.near", { hasText: "Eastside" }).waitFor({ timeout: 10_000 });
 }), 40_000);
 
+test("enough in its own storage ends the search with nobody else alarmed", () => onPage(async (page) => {
+  await page.getByRole("button", { name: "O+", exact: true }).click();
+  await page.getByRole("button", { name: "Find blood now" }).click();
+  await page.getByRole("heading", { name: "You have it here" }).waitFor({ timeout: 20_000 });
+}), 40_000);
+
+test("a stock database that is down is never shown as none", () => onPage(async (page) => {
+  await page.route("**/api/stock/lakeside*", (r) => r.fulfill({ status: 503, body: "" }));
+  await page.getByRole("button", { name: "Find blood now" }).click();
+  await page.getByRole("heading", { name: "Eastside is the nearest" }).waitFor({ timeout: 20_000 });
+  expect(await page.getByRole("listitem").first().innerText()).toMatch(/Could not check/);
+}), 40_000);
+
 test("typed words fill the request through the site's own agent, and ask no one", () => onPage(async (page) => {
   await page.getByLabel("Or type it").fill("We need 3 units of B- now");
   await page.keyboard.press("Enter");
@@ -89,7 +123,7 @@ test("a place whose site hangs is 'No answer', the next nearest is chosen, and n
   await page.route("http://localhost:8103/bridge/**", () => {}); // never replies
   await page.getByRole("button", { name: "Find blood now" }).click();
   await page.getByRole("heading", { name: "Riverside is the nearest" }).waitFor({ timeout: 22_000 });
-  expect(await page.getByRole("listitem").first().innerText()).toMatch(/Eastside[\s\S]*No answer/);
+  expect(await page.getByRole("listitem").nth(1).innerText()).toMatch(/Eastside[\s\S]*No answer/);
   expect(await page.locator("dialog").count()).toBe(0);
 }), 40_000);
 
