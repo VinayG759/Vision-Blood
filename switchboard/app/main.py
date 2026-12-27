@@ -1,0 +1,116 @@
+import asyncio
+from collections.abc import Callable
+import json
+import time
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field, model_validator
+
+from .config import Settings
+from .requests import NotAllowed
+from .rooms import Full, Room, Rooms, Screen
+
+SITES = {"lakeside", "northgate", "eastside", "riverside", "register"}
+MAX_MESSAGE = 64 * 1024
+
+
+class Ask(BaseModel):
+    sender: Literal["lakeside", "northgate"] = Field(alias="from")
+    to: Literal["lakeside", "northgate", "eastside", "riverside", "register"]
+    for_place: Literal["lakeside", "northgate", "eastside", "riverside", "hilltop"]
+    group: Literal["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+    units: int = Field(ge=1, le=10)
+
+    @model_validator(mode="after")
+    def one_place(self) -> "Ask":
+        if self.to == self.sender:
+            raise ValueError("a hospital cannot ask itself")
+        if self.for_place != ("hilltop" if self.to == "register" else self.to):
+            raise ValueError("a site answers for its own place; only the register answers for hilltop")
+        return self
+
+
+def handle(room: Room, screen: Screen, text: str) -> None:
+    """One message from a screen. Anything wrong is told to that screen only."""
+    try:
+        message = json.loads(text) if len(text) <= MAX_MESSAGE else None
+    except ValueError:
+        message = None
+    if not isinstance(message, dict) or not isinstance(message.get("id"), str):
+        screen.tell({"type": "error", "reason": "bad_message"})
+        return
+    id = message["id"]
+    try:
+        if message.get("type") == "event" and isinstance(message.get("event"), str):
+            room.book.apply(id, screen.site, message["event"])
+            room.tell_state()
+        elif message.get("type") == "signal":
+            other = room.book.get(id).other_side(screen.site)
+            room.tell({"type": "signal", "id": id, "from": screen.site, "data": message.get("data")}, to=other)
+        else:
+            screen.tell({"type": "error", "reason": "bad_message"})
+    except NotAllowed:
+        screen.tell({"type": "error", "reason": "not_allowed", "id": id})
+
+
+def create_app(settings: Settings | None = None, clock: Callable[[], float] = time.monotonic) -> FastAPI:
+    settings = settings or Settings.from_env()
+    rooms = Rooms(settings, clock)
+    app = FastAPI(title="Blood finder switchboard")
+    app.add_middleware(CORSMiddleware, allow_origins=settings.site_origins, allow_methods=["GET", "POST"], allow_headers=["*"])
+
+    @app.get("/health")
+    async def health() -> dict:
+        return {"ok": True}
+
+    @app.post("/api/rooms")
+    async def new_room() -> dict:
+        try:
+            return {"room": rooms.create().code}
+        except Full:
+            raise HTTPException(503, "Too many people are testing right now. Try again in a few minutes.")
+
+    @app.post("/api/rooms/{code}/requests")
+    async def ask(code: str, body: Ask) -> dict:
+        room = rooms.get(code)
+        if not room:
+            raise HTTPException(404, "This room has ended. Reload the page.")
+        if len(room.book.all()) >= settings.max_requests:
+            raise HTTPException(429, "This room has made too many requests. Reload the page.")
+        request = room.book.create(body.sender, body.to, body.for_place, body.group, body.units)
+        room.tell_state()
+        return {"id": request.id, "state": request.state, "screen_open": body.to in room.present()}
+
+    @app.websocket("/ws/{code}/{site}")
+    async def connect(ws: WebSocket, code: str, site: str) -> None:
+        await ws.accept()
+        room = rooms.get(code)
+        reason = ("origin" if ws.headers.get("origin") not in settings.site_origins
+                  else "no_room" if not room
+                  else "bad_site" if site not in SITES
+                  else "room_full" if len(room.screens) >= settings.max_sockets else None)
+        if reason:
+            await ws.send_json({"type": "error", "reason": reason})
+            await ws.close()
+            return
+        screen = Screen(site)
+        room.join(screen)
+        delivering = asyncio.create_task(screen.deliver(ws))
+        try:
+            while True:
+                text = await ws.receive_text()
+                rooms.get(code)  # marks the room as in use
+                handle(room, screen, text)
+        except WebSocketDisconnect:
+            pass
+        finally:
+            # Nothing here waits, so the others are told however this connection ended.
+            delivering.cancel()
+            room.leave(screen)
+
+    return app
+
+
+app = create_app()
