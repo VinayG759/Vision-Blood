@@ -59,6 +59,7 @@ export function startFakeModel(port, slow = 0) {
       const group = url.searchParams.get("group");
       return res.writeHead(200, { ...cors, "content-type": "application/json" }).end(JSON.stringify({ place, name: places[place].name, group, units: places[place].stock[group], hoursSinceUpdate: 1 }));
     }
+    if (url.pathname === "/api/rooms") return res.writeHead(503, cors).end(); // no switchboard here: the search must work without it
     if (req.method !== "POST") return res.writeHead(204, cors).end();
     let raw = "";
     for await (const chunk of req) raw += chunk;

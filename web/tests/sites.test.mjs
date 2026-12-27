@@ -24,7 +24,9 @@ describe.each(SITES)("%s", (site) => {
     const { stdout, stderr } = await run(process.execPath, ["toolkit/scripts/build_network.mjs", path.join(out, site, `${site}_blood.hocon`),
       "--manifest", path.join(out, site, "agent-manifest.json"), "--check"]).catch((e) => e);
     // Our partner rules are shorter than the template's on purpose: the question is already agreed, word for word.
-    const complaints = `${stdout}${stderr}`.split("\n").filter((l) => /error|warning/i.test(l) && !l.startsWith("WARNING: partner_rules differs"));
+    // A hospital does ask the visitor for a link, on purpose: that is "Connect your own site".
+    const meant = ["WARNING: partner_rules differs", ...(HOSPITALS.includes(site) ? ["WARNING: link_slots makes the chat ask"] : [])];
+    const complaints = `${stdout}${stderr}`.split("\n").filter((l) => /error|warning/i.test(l) && !meant.some((m) => l.startsWith(m)));
     expect(complaints).toEqual([]);
   }, 30_000);
 
