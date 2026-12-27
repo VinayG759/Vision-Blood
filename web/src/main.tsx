@@ -57,5 +57,5 @@ async function openCity(host: HTMLElement): Promise<City> {
 createRoot(document.getElementById("root")!).render(
   staff
     ? <Desk site={site} room={joined} readStock={readStock} say={say} openCity={openCity} />
-    : <Hospital home={site} finder={new Finder(engine, site, addresses)} openCity={openCity} say={say} addresses={addresses} openRoom={openRoom} />,
+    : <Hospital home={site} finder={new Finder(engine, site, addresses)} openCity={openCity} say={say} addresses={addresses} openRoom={openRoom} newEngine={() => newEngine()} />,
 );

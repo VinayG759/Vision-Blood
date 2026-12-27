@@ -2,7 +2,7 @@
 import * as T from "three";
 import { CITY } from "./city-models.js";
 import { dum, mesh, rnd, tex } from "./materials.js";
-import { all, P } from "./sites.js";
+import { all, guest, P } from "./sites.js";
 import { S } from "./stage.js";
 
 /* ---- city from the KayKit pack: one texture, one material, one draw per model type ---- */
@@ -60,8 +60,8 @@ ground.receiveShadow = true;
     by = {},
     plain = [[], []],
     add = (k, p, s, r = 0) => (by[k] ??= []).push({ p, s: [s, s, s], r }),
-    key = new Set(all.map((p) => p.c + "")),
-    low = new Set(all.map((p) => [p.c[0], p.c[1] + 1] + ""));
+    key = new Set([...all, guest].map((p) => p.c + "")),
+    low = new Set([...all, guest].map((p) => [p.c[0], p.c[1] + 1] + ""));
   for (let i = X0; i <= X1; i++)
     for (let j = Z0; j <= Z1; j++) {
       const x = i * P,

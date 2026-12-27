@@ -11,6 +11,8 @@ export interface City {
   ring(id: PlaceId): void;
   talk(id: PlaceId): void;
   ride(from: PlaceId, to: PlaceId): void;
+  /** The visitor's own site: a building of its own, marked as not verified. Null takes it away. */
+  guest(site: { state: "ready" | "asking" | "replied" | "silent"; note: string } | null): void;
   reset(): void;
   destroy(): void;
   speed(): { tier: number; distance: number };

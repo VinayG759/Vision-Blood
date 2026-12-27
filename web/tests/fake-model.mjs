@@ -5,14 +5,26 @@ import http from "node:http";
 
 const text = (m) => (typeof m?.content === "string" ? m.content : (m?.content ?? []).map((p) => p.text ?? "").join(""));
 
+/** An inner agent's answer arrives wrapped; a real model repeats only its words. */
+function words(result) {
+  try { return JSON.parse(result).text ?? result; } catch { return result; }
+}
+
 function answer({ messages, tools = [] }) {
   const names = tools.map((t) => t.function.name);
   const said = text(messages.filter((m) => m.role === "user").at(-1));
-  const results = messages.slice(messages.findLastIndex((m) => m.role === "user") + 1).filter((m) => m.role === "tool").map(text);
+  const results = messages.slice(messages.findLastIndex((m) => m.role === "user") + 1).filter((m) => m.role === "tool").map(text).map(words);
   const stock = /Do you have (\d+) units? of ((?:AB|A|B|O)[+-])/.exec(said);
   if (said.startsWith("FIND: ")) {
     if (results.length) return { content: `Asked ${results.length} places.` };
     return { calls: names.filter((n) => n.endsWith("_blood")).map((n) => [n, { request: said.slice(6) }]) };
+  }
+  if (said.startsWith("OUTSIDE: ")) return results.length ? { content: "Asked." } : { calls: [["outside_reader", { request: said.slice(9) }]] };
+  if (names.includes("outside_site")) {
+    if (!results.length) return { calls: [["outside_site", { request: said }]] };
+    if (results.length > 1) return { content: "Done." };
+    const units = Number(/STOCK \w+ \S+ (\d+)/.exec(results[0])?.[1] ?? 0);
+    return { calls: [["website_record_reply", { status: units ? "has" : "cannot_help", units, quote: results[0].slice(0, 300) }]] };
   }
   const helper = names.find((n) => n === "storage_agent" || n === "alert_agent");
   if (helper && /^(OWN:|ALERT)/.test(said)) {

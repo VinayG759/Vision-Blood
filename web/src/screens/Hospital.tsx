@@ -1,4 +1,4 @@
-import { ArrowLeft, Hospital as HospitalIcon, KeyRound, Minus, Phone, Plus, RotateCcw, Smartphone, X } from "lucide-react";
+import { ArrowLeft, Globe, Hospital as HospitalIcon, KeyRound, Minus, Phone, Plus, RotateCcw, Smartphone, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Finder } from "../agents/finder";
 import { question, type Answer } from "../agents/reply";
@@ -7,6 +7,7 @@ import { wakeSound } from "../city/sound";
 import { GROUPS, km, PLACES, type Group, type PlaceId } from "../data/places";
 import { openRequest, toldFor, useAlarm, type Alarm, type RoomLine } from "../room/alarm";
 import type { Step } from "../room/room";
+import { Connect, type ConnectProps } from "./Connect";
 import { Codes } from "./Codes";
 import { HospitalCall } from "./HospitalCall";
 import { Keys } from "./Keys";
@@ -20,6 +21,7 @@ type Stage =
   | { name: "none" }
   | { name: "failed"; reason: string }
   | { name: "phones"; room: RoomLine }
+  | { name: "connect" }
   | { name: "keys"; reason?: string };
 
 export interface HospitalProps {
@@ -32,13 +34,15 @@ export interface HospitalProps {
   addresses: Partial<Record<PlaceId, string>>;
   /** This visitor's private room, where the other places' screens are told. The search never waits for it. */
   openRoom: () => Promise<RoomLine>;
+  /** A fresh engine to ask the visitor's own site. */
+  newEngine: ConnectProps["newEngine"];
 }
 
 const MOST_UNITS = 6;
 /** From here on the call panel has the screen. */
 const IN_CALL: Step[] = ["calling", "talking", "confirmed", "on_the_way", "collecting", "received", "not_needed"];
 
-export function Hospital({ home, finder, openCity, say, addresses, openRoom }: HospitalProps) {
+export function Hospital({ home, finder, openCity, say, addresses, openRoom, newEngine }: HospitalProps) {
   const me = PLACES[home];
   const [group, setGroup] = useState<Group>("AB-");
   const [units, setUnits] = useState(2);
@@ -178,6 +182,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom }: H
         ) : <strong className="where"><HospitalIcon size={21} aria-hidden="true" />{me.name}</strong>}
         {stage.name === "ask" && <nav className="tools" aria-label="Settings">
           {room && <button className="chip" aria-label="Connect a phone" onClick={() => setStage({ name: "phones", room })}><Smartphone size={19} aria-hidden="true" /><span>Connect a phone</span></button>}
+          <button className="chip" aria-label="Connect your own site" onClick={() => setStage({ name: "connect" })}><Globe size={19} aria-hidden="true" /><span>Connect your site</span></button>
           <button className="chip" aria-label="Your own AI key" onClick={() => setStage({ name: "keys" })}><KeyRound size={19} aria-hidden="true" /><span>AI key</span></button>
         </nav>}
         {(stage.name === "asking" || stage.name === "near") && !cancelling && !inCall && <button className="chip" onClick={() => setCancelling(true)}><X size={19} aria-hidden="true" />Cancel request</button>}
@@ -215,6 +220,8 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom }: H
         <Band tone="plain" title={<Words>Open the other side</Words>} sub="Start the shift there. Then find blood here, and that screen rings."
           middle={<Codes sites={sites.filter(([id]) => id in PLACES && id !== home)} room={stage.room} />}
           actions={<button className="quiet" onClick={startOver}><ArrowLeft size={21} aria-hidden="true" />Back</button>} />
+      ) : stage.name === "connect" ? (
+        <Connect newEngine={newEngine} onSite={(site) => city.current?.guest(site)} onBack={startOver} />
       ) : stage.name === "keys" ? (
         <Keys reason={stage.reason} onDone={startOver} />
       ) : stage.name === "near" && request && inCall ? (

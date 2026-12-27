@@ -41,7 +41,7 @@ export async function buildAgentFiles(site, env, out) {
     alert: await text("alert.txt"),
     link_labels: JSON.stringify(Object.fromEntries(partners.map((s, i) => [urls[i], PLACES[s].name]))),
     partner_tools: partners.map((s) => `${s}_blood`).join(", "),
-    tools: JSON.stringify([...actions.map((a) => `website_${a}`), "storage_agent", ...urls]),
+    tools: JSON.stringify([...actions.map((a) => `website_${a}`), "storage_agent", ...urls, ...(hospital ? ["outside_reader"] : [])]),
   };
   const hocon = (await text(hospital ? "hospital.hocon" : "holder.hocon")).replace(/<<(\w+)>>/g, (_, key) => {
     if (!(key in fill)) throw new Error(`Nothing fills <<${key}>>.`);
@@ -60,7 +60,7 @@ export async function buildAgentFiles(site, env, out) {
     theme: { primary: "#0b1f2e" },
     linking: { protocol: "nsdeploy-link/v1", exports: [{ network: name, front_man: front, aliases: [name, front], url: name }], imports: [], link_updates: { mode: "browser-local" } },
     deployment: { mode: "static", self_contained_runtime: true, browser_mock: false, direct_byok: true, direct_mcp_requires_cors: true, public_mcp_facade: false },
-    actions: { version: 1, module: "./site-actions.js", bridge: "./bridge/action-bridge.html", agentTools: actions },
+    actions: { version: 1, module: "./site-actions.js", bridge: "./bridge/action-bridge.html", agentTools: hospital ? [...actions, "record_reply"] : actions },
   };
   const { parseHocon } = await import("../toolkit/runtime/hocon.js");
   manifest.networks[0].sample_queries = parseHocon(hocon).metadata.sample_queries;

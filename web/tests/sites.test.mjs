@@ -42,7 +42,7 @@ describe.each(SITES)("%s", (site) => {
 
   test("has two agents, each with its own job", async () => {
     const agents = (await network(site)).tools.filter((a) => a.instructions);
-    expect(agents.map((a) => a.name)).toEqual(HOSPITALS.includes(site) ? ["blood_finder", "storage_agent"] : [`${site}_desk`, "alert_agent"]);
+    expect(agents.map((a) => a.name)).toEqual(HOSPITALS.includes(site) ? ["blood_finder", "storage_agent", "outside_reader"] : [`${site}_desk`, "alert_agent"]);
     expect(agents[0].tools).toContain(agents[1].name);
   });
 

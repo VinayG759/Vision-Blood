@@ -13,9 +13,9 @@ const ADDRESSES = { lakeside: "https://l.test", northgate: "https://n.test", eas
 
 beforeEach(async () => {
   finder = { search: vi.fn(async (_g, _u, on) => { tell = (e) => act(() => on(e)); }), cancel: vi.fn(), next: vi.fn() };
-  city = Object.fromEntries(["setHome", "need", "ask", "reply", "highlight", "none", "ring", "talk", "ride", "reset", "destroy", "speed"].map((k) => [k, vi.fn()])) as typeof city;
+  city = Object.fromEntries(["setHome", "need", "ask", "reply", "highlight", "none", "ring", "talk", "ride", "guest", "reset", "destroy", "speed"].map((k) => [k, vi.fn()])) as typeof city;
   say = vi.fn(async () => "I put 1 unit of B- in the request. Check it and press the button.");
-  render(<Hospital home="lakeside" finder={finder} openCity={async () => city as unknown as City} say={say} addresses={ADDRESSES} openRoom={() => new Promise(() => {})} />);
+  render(<Hospital home="lakeside" finder={finder} openCity={async () => city as unknown as City} say={say} addresses={ADDRESSES} newEngine={vi.fn()} openRoom={() => new Promise(() => {})} />);
   await act(async () => {});
 });
 afterEach(cleanup);

@@ -34,7 +34,7 @@ class FakeRoom {
 
 let tell: (e: FinderEvent) => void, room: FakeRoom, finder: any, city: Record<keyof City, ReturnType<typeof vi.fn>>;
 const show = async (openRoom: () => Promise<any> = async () => room) => {
-  render(<Hospital home="lakeside" finder={finder} openCity={async () => city as unknown as City} say={vi.fn()} addresses={ADDRESSES} openRoom={openRoom} />);
+  render(<Hospital home="lakeside" finder={finder} openCity={async () => city as unknown as City} say={vi.fn()} addresses={ADDRESSES} newEngine={vi.fn()} openRoom={openRoom} />);
   await act(async () => {});
 };
 const has = (place: PlaceId, units: number) => tell({ type: "replied", answer: { place, status: "has", units, reply: "" } });
@@ -53,7 +53,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   room = new FakeRoom();
   finder = { search: vi.fn(async (_g, _u, on) => { tell = (e) => act(() => on(e)); }), cancel: vi.fn(), next: vi.fn() };
-  city = Object.fromEntries(["setHome", "need", "ask", "reply", "highlight", "none", "ring", "talk", "ride", "reset", "destroy", "speed"].map((k) => [k, vi.fn()])) as typeof city;
+  city = Object.fromEntries(["setHome", "need", "ask", "reply", "highlight", "none", "ring", "talk", "ride", "guest", "reset", "destroy", "speed"].map((k) => [k, vi.fn()])) as typeof city;
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -174,6 +174,16 @@ test("reloading in the middle comes back to the same request", async () => {
   await show();
   expect(screen.getByRole("button", { name: "We received it" })).toBeTruthy();
   expect(room.asked).toEqual([]);
+});
+
+test("connecting your own site replaces the request form, and shows its building", async () => {
+  await show();
+  press("Connect your own site");
+  expect(screen.getByRole("heading", { name: "Connect your own site" })).toBeTruthy();
+  expect(screen.queryByLabelText("Or type it")).toBeNull();
+  press("Back");
+  expect(city.guest).toHaveBeenLastCalledWith(null);
+  expect(screen.getByRole("button", { name: "Find blood now" })).toBeTruthy();
 });
 
 test("phones can be connected before anything happens", async () => {

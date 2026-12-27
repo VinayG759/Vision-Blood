@@ -5,7 +5,7 @@ import { km } from "../data/places";
 import { bagM, bagTex, beam, build, hideBags, showBags } from "./buildings.js";
 import { Line } from "./lines.js";
 import { along, bike, placePeople, pose, routeOf, trail, wh as wheels } from "./people.js";
-import { all, GREEN, sites } from "./sites.js";
+import { all, GREEN, guest, sites } from "./sites.js";
 import { beep } from "./sound.js";
 import { cam, moon, S } from "./stage.js";
 import { cars, cityM, cityX, thin } from "./town.js";
@@ -37,7 +37,7 @@ export function createCity(host) {
     flat();
   }
   host.prepend(canvas);
-  all.forEach(build);
+  [...all, guest].forEach(build);
   placePeople();
 
   let home = sites.lakeside;
@@ -49,7 +49,7 @@ export function createCity(host) {
   const landed = {}; // per place: settles when its line has arrived
 
   /* labels */
-  for (const p of all) {
+  for (const p of [...all, guest]) {
     p.lab = document.createElement("div");
     host.append(p.lab);
   }
@@ -110,7 +110,15 @@ export function createCity(host) {
     goal.d = d;
   }
   const see = (places, p, y, pad = 0) => { shot = { places, p, y, pad }; solve(); };
-  const seeAll = () => see(all, 0.74, 0);
+  /** A hospital starts with everyone it can ask. A blood bank only sees itself. */
+  const seeAll = () => (home.k === "hosp" ? see(all, 0.74, 0) : see([home], 0.42, 0.3, 3));
+  let drawn = all;
+  function drawGuest(on) {
+    drawn = on ? [...all, guest] : all;
+    for (const part of [guest.g, guest.pad, guest.ring]) part.visible = on;
+    guest.lab.hidden = !on;
+    if (renderer) renderer.shadowMap.needsUpdate = true;
+  }
 
   function fit() {
     W = host.clientWidth || 1;
@@ -188,7 +196,7 @@ export function createCity(host) {
   /** Labels sit above their buildings and move out of each other's way, the important ones first. */
   function placeLabels() {
     const taken = [];
-    for (const p of [...all].sort((a, b) => (b === home || b === best) - (a === home || a === best))) {
+    for (const p of [...drawn].sort((a, b) => (b === home || b === best) - (a === home || a === best))) {
       v.set(p.x, p.top + (p.bags ? 2.4 + 1.6 * p.bags.scale.x : 0.7), p.z).project(cam);
       const w = p.lab.offsetWidth / 2 + 8, h = p.lab.offsetHeight;
       let x = ((v.x + 1) / 2) * W, y = ((1 - v.y) / 2) * H - 10;
@@ -208,15 +216,15 @@ export function createCity(host) {
 
   /** Every second and a half of drawing: slower than 24 pictures a second steps the quality down. */
   const JUDGE_MS = 1500, TOO_SLOW_MS = 42;
-  let spent = 0, drawn = 0;
+  let spent = 0, pictures = 0;
   function judge(gap) {
     spent += gap;
-    drawn++;
+    pictures++;
     if (spent < JUDGE_MS) return;
-    if (spent / drawn > TOO_SLOW_MS) lower();
-    spent = drawn = 0;
+    if (spent / pictures > TOO_SLOW_MS) lower();
+    spent = pictures = 0;
   }
-  const back = () => { last = performance.now(); spent = drawn = 0; }; // a hidden tab draws nothing, which is not slowness
+  const back = () => { last = performance.now(); spent = pictures = 0; }; // a hidden tab draws nothing, which is not slowness
   document.addEventListener("visibilitychange", back);
 
   let t = 0, last = performance.now(), next = 0;
@@ -238,7 +246,7 @@ export function createCity(host) {
     aim(cam, view.t, view.d, view.p, view.y);
     cityM.color.lerp(idle ? DAY : HUSH, Math.min(1, dt * 3));
     for (const [m, f] of cityX) m.color.copy(cityM.color).multiplyScalar(f);
-    for (const p of all) drawPlace(p, t, dt, view.d < 130, moving);
+    for (const p of drawn) drawPlace(p, t, dt, view.d < 130, moving);
     if (best) beam.position.set(best.x, beam.position.y, best.z);
     beam.material.opacity += ((best && !ride ? 0.85 : 0) - beam.material.opacity) * Math.min(1, dt * 5);
     beam.visible = beam.material.opacity > 0.02;
@@ -328,7 +336,10 @@ export function createCity(host) {
       see([home, sites[id]], 0.62, 0.08, 3);
     },
     ride(fromId, toId) {
-      const from = sites[fromId], to = sites[toId], route = routeOf(from, to);
+      const from = sites[fromId], to = sites[toId];
+      label(from, from === home ? "Going to collect it" : "Sent it", from === home ? "you" : "");
+      label(to, to === home ? "Blood is coming" : "Getting it ready", to === home ? "you" : "");
+      const route = routeOf(from, to);
       const length = route.reduce((sum, p, i) => (i ? sum + p.distanceTo(route[i - 1]) : 0), 0);
       trail.count = Math.min(200, Math.floor(length / 1.7));
       for (let i = 0; i < trail.count; i++) {
@@ -345,8 +356,18 @@ export function createCity(host) {
       for (const id in lines) lines[id].goal = 0;
       see([from, to], 0.62, 0.08, 3);
     },
+    guest(site) {
+      const asked = site?.state === "asking";
+      drawGuest(!!site);
+      lines.guest?.kill();
+      delete lines.guest;
+      if (site) label(guest, site.note, site.state === "silent" ? "no" : "");
+      if (asked) void fly(home, guest, "guest", 1.4);
+      site ? see([home, guest], 0.6, 0.1, 2) : seeAll();
+    },
     reset() {
       round++;
+      drawGuest(false);
       for (const id in lines) lines[id].kill();
       lines = {};
       for (const id in landed) delete landed[id];
@@ -359,7 +380,7 @@ export function createCity(host) {
         p.has = undefined;
         p.alarm = false;
         if (p.who) p.who.pose = "idle";
-        p === home ? label(p, "Emergency room", "you") : label(p, p.k === "reg" ? "National Blood Register" : `${km(home.id, p.id)} km away`);
+        p === home ? label(p, { hosp: "Emergency room", bank: "Blood bank", reg: "Passes requests on" }[p.k], "you") : label(p, p.k === "reg" ? "National Blood Register" : `${km(home.id, p.id)} km away`);
       }
       seeAll();
     },

@@ -83,6 +83,16 @@ async function onPage(use) {
   }
 }
 
+test("your own site is asked through the page, and its own words are shown", () => onPage(async (page) => {
+  await page.getByRole("button", { name: "Connect your own site" }).click();
+  await page.getByLabel("Your site’s link").fill("http://localhost:8103/");
+  await page.getByRole("button", { name: "Check my site" }).click();
+  await page.getByRole("button", { name: /^Ask/ }).click({ timeout: 20_000 });
+  await page.getByText(/It says 3 units/).waitFor({ timeout: 20_000 });
+  expect(await page.locator("body").innerText()).toContain("STOCK eastside AB- 3 1");
+  await page.locator(".label", { hasText: "not verified" }).waitFor({ timeout: 10_000 });
+}), 60_000);
+
 test("on the real page one press ends with the nearest place and its number", () => onPage(async (page) => {
   await page.getByRole("button", { name: "Find blood now" }).click();
   await page.getByRole("heading", { name: "Eastside is the nearest" }).waitFor({ timeout: 20_000 });

@@ -57,7 +57,12 @@ try {
   await phone.getByText("You have 1 unit of AB− left.").waitFor();
   await shot("received");
   await press(laptop, "New request");
-  await press(laptop, "Find blood now"); // Eastside now has 1, so the next nearest is chosen
+  await press(laptop, "Find blood now"); // the two units that just arrived are in its own storage now
+  await title(laptop, "You have it here");
+  await press(laptop, "Start again");
+  await laptop.getByRole("button", { name: "O−", exact: true }).click();
+  await press(laptop, "One less");
+  await press(laptop, "Find blood now"); // nobody has Riverside's screen open
   await title(laptop, "Riverside is the nearest");
   await laptop.getByText("no one is at their screen").waitFor();
   await shot("second");

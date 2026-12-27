@@ -1,5 +1,6 @@
 import type { FinderEngine } from "./finder";
 import { savedKey } from "./key";
+import type { OutsideEngine } from "./outside";
 
 /** The organisers' runtime is served next to the page, unbundled, exactly as they publish it.
  *  It is fetched when the page opens, so the press in an emergency does not wait for it. */
@@ -19,7 +20,7 @@ async function load() {
 }
 
 /** `visit` says whose copy of the stock the agents read. It travels as private context, so no AI sees it. */
-export async function newEngine(visit?: string): Promise<FinderEngine> {
+export async function newEngine(visit?: string): Promise<FinderEngine & OutsideEngine> {
   runtime = runtime.catch(load);
   const Engine = await runtime;
   const own = savedKey();

@@ -87,6 +87,14 @@ export function build(p) {
     box(7.3, 0.16, 1.3, c, 0, 2.95, 1.6, g);
     board(g, (dT ??= signT("drop", "#ffffff", "#c32119")), 0, 5.6, -1, 2.5);
     p.top = 8.6;
+  } else if (p.k == "guest") {
+    const c = C(0x8a6fd1);
+    box(6.4, 5.6, 4.8, w, 0, 0, -1.2, g);
+    box(6.7, 0.5, 5.1, c, 0, 5.6, -1.2, g);
+    for (let r = 0; r < 2; r++) for (let k = 0; k < 4; k++) pane(0.9, 1, -2.25 + k * 1.5, 2.9 + r * 1.35, 1.24, g, (r + k) % 3 ? lit : dim);
+    pane(1.8, 2, 0, 0.05, 1.26, g, glass);
+    box(3, 0.2, 1.3, c, 0, 2.2, 1.8, g);
+    p.top = 6.4;
   } else {
     box(8, 0.4, 6.2, w2, 0, 0, -0.7, g);
     box(7.6, 0.35, 5.7, w, 0, 0.4, -0.8, g);

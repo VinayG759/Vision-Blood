@@ -17,7 +17,29 @@ const fillRequest = {
   },
 };
 
+const recordReply = {
+  name: "record_reply",
+  description: "Write down what the visitor's own site replied, for the page to show. It changes nothing else.",
+  effect: "write",
+  inputSchema: {
+    type: "object",
+    properties: {
+      status: { type: "string", enum: ["has", "no", "cannot_help", "unclear"], description: "What the reply says." },
+      units: { type: "integer", minimum: 0, maximum: 9999, description: "How many units it says it has, or 0." },
+      quote: { type: "string", maxLength: 300, description: "The words of the reply that show this, copied exactly." },
+    },
+    required: ["status", "units", "quote"],
+    additionalProperties: false,
+  },
+  execute(reply) {
+    window.dispatchEvent(new CustomEvent("record-reply", { detail: reply }));
+    return { ok: true };
+  },
+};
+
 export function registerActions(actions) {
   actions.register(stockAction);
-  if (document.documentElement.dataset.kind === "hospital") actions.register(fillRequest);
+  if (document.documentElement.dataset.kind !== "hospital") return;
+  actions.register(fillRequest);
+  actions.register(recordReply);
 }
