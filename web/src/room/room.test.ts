@@ -24,6 +24,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   FakeSocket.all = [];
   vi.stubGlobal("WebSocket", FakeSocket);
+  vi.stubGlobal("fetch", async () => { throw new Error("offline"); });
   heard = [];
   room = Room.join("http://localhost:8790", "code1234", "visit99", "eastside");
   room.on((now) => heard.push(now));
@@ -123,11 +124,25 @@ test("call set-up goes to the other side of one request, and arrives from it", (
   expect(got).toEqual([["a1", { type: "ask" }]]);
 });
 
-test("relay addresses come from the switchboard, and a failure still leaves a direct call", async () => {
-  vi.stubGlobal("fetch", async () => Response.json({ iceServers: [{ urls: "stun:x" }] }));
+test("relay addresses are fetched when the page joins, so an answered call does not wait for them", async () => {
+  const fetch = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ iceServers: [{ urls: "stun:x" }] }));
+  vi.stubGlobal("fetch", fetch);
+  FakeSocket.last.hears(state());
+  FakeSocket.last.hears(state(request));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls[0]![0]).toBe("http://localhost:8790/api/ice");
   expect(await room.ice()).toEqual([{ urls: "stun:x" }]);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  vi.advanceTimersByTime(2 * 3600_000 + 1);
+  await room.ice();
+  expect(fetch).toHaveBeenCalledTimes(2); // their password runs out
+});
+
+test("without relay addresses there is still a direct call, and the next one asks again", async () => {
   vi.stubGlobal("fetch", async () => { throw new Error("down"); });
   expect(await room.ice()).toEqual([]);
   vi.stubGlobal("fetch", async () => Response.json({ detail: "Not Found" }, { status: 404 }));
   expect(await room.ice()).toEqual([]);
+  vi.stubGlobal("fetch", async () => Response.json({ iceServers: [{ urls: "stun:x" }] }));
+  expect(await room.ice()).toEqual([{ urls: "stun:x" }]);
 });

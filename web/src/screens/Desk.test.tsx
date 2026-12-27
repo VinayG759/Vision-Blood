@@ -116,7 +116,7 @@ test("alarm_on is sent only after the alarm is on the screen", async () => {
 test("the agent gets the real facts and its answer is shown as its own line", async () => {
   await onShift(request());
   expect(say).toHaveBeenCalledTimes(1);
-  expect(say).toHaveBeenCalledWith("ALERT Lakeside Hospital, 4 km away, needs 2 units of AB-. We have 3. Phone 000 555 0142.");
+  expect(say).toHaveBeenCalledWith("ALERT Lakeside Hospital, 4 km away, needs 2 units of AB-. We have 3 units. Phone 000 555 0142.");
   expect(screen.getByText("Eastside’s agent")).toBeTruthy();
   expect(screen.getByText(/Please call them now/)).toBeTruthy();
 });
@@ -251,7 +251,7 @@ test("the register passes it on to Hilltop, then confirms with the hospital", as
   expect(title()).toBe("Call Hilltop now");
   expect(screen.getByText("Lakeside Hospital needs 2 units of AB−. Hilltop has 2, but no website of its own.")).toBeTruthy();
   expect(screen.getByText("The register’s agent")).toBeTruthy();
-  expect(say.mock.calls[0]![0]).toBe("ALERT Lakeside Hospital, 9 km away, needs 2 units of AB-. Hilltop Blood Bank has 2. Phone 000 555 0142.");
+  expect(say.mock.calls[0]![0]).toBe("ALERT Lakeside Hospital, 9 km away, needs 2 units of AB-. Hilltop Blood Bank has 2 units. Phone 000 555 0142.");
   expect(screen.getByRole("link", { name: "Call 000 555 0154" }).getAttribute("href")).toBe("tel:0005550154");
   expect(send).toHaveBeenCalledWith("a1", "alarm_on");
   await press("Then call Lakeside");

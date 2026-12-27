@@ -24,6 +24,7 @@ export interface RoomNow {
 }
 
 const WAITS = [1000, 2000, 5000];
+const RELAY_GOOD_FOR = 2 * 3600_000;
 const FINAL = ["no_room", "bad_site", "origin"];
 
 /** One visitor's private room on the switchboard. The server's state is the truth; this repeats it and stays connected. */
@@ -34,6 +35,7 @@ export class Room {
   private socket?: WebSocket;
   private retry?: ReturnType<typeof setTimeout>;
   private tries = 0;
+  private relay?: { at: number; servers: Promise<RTCIceServer[]> };
 
   static async create(server: string, site: PlaceId): Promise<Room> {
     const { room, visit } = await post(`${server}/api/rooms`);
@@ -77,8 +79,16 @@ export class Room {
 
   /** Relay addresses for a voice call. Without them, two devices on the same Wi-Fi still connect directly. */
   async ice(): Promise<RTCIceServer[]> {
+    if (!this.relay || Date.now() - this.relay.at > RELAY_GOOD_FOR) this.relay = { at: Date.now(), servers: this.askRelay() };
+    const servers = await this.relay.servers;
+    if (!servers.length) this.relay = undefined;
+    return servers;
+  }
+
+  private async askRelay(): Promise<RTCIceServer[]> {
     try {
-      return (await (await fetch(`${this.server}/api/ice`)).json()).iceServers ?? [];
+      const reply = await fetch(`${this.server}/api/ice`, { signal: AbortSignal.timeout(4000) });
+      return (await reply.json()).iceServers ?? [];
     } catch {
       return [];
     }
@@ -110,6 +120,7 @@ export class Room {
   private hear(message: { type: string; reason?: string; requests?: BloodRequest[]; present?: PlaceId[]; id?: string; data?: unknown }) {
     if (message.type === "signal") this.signalled.forEach((listener) => listener(message.id!, message.data));
     if (message.type === "state") {
+      if (this.now.link !== "live") void this.ice(); // now, so that an answered call does not wait for it
       this.tries = 0;
       this.tell({ link: "live", requests: message.requests!, present: message.present! });
     }

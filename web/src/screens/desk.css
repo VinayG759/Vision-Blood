@@ -2,7 +2,9 @@
 .desk:has(.alarm) .city, .desk:has(.calls) .city { display: none; }
 .desk:has(.act) { background: var(--red); }
 .desk .city ~ .panel.act { flex: 1; }
-.desk .alarm, .desk .band:has(.calls) { animation: alarm 1.1s ease-in-out infinite; }
+.desk header { z-index: 1; }
+.desk:has(.alarm), .desk:has(.calls) { animation: alarm 1.1s ease-in-out infinite; }
+.desk .alarm, .desk .band:has(.calls) { background: none; }
 @keyframes alarm { 50% { background-color: #9d130c; } }
 .agent { display: flex; gap: 12px; padding: 14px 16px; border-radius: 6px; background: #ffffff26; line-height: 1.35; animation: animatedList 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.25) backwards; }
 .agent strong { display: block; font-size: 15px; }
@@ -10,7 +12,7 @@
 .calls { display: flex; flex-direction: column; gap: 12px; }
 .calls li { padding: 14px 16px 10px; border-radius: 6px; background: #fff; color: var(--ink); animation: animatedList 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.25) backwards; }
 .calls strong { font-size: 20px; }
-.calls button { width: 100%; min-height: 64px; display: flex; align-items: center; gap: 12px; border: 0; background: none; color: #a4150e; font: 700 42px/1 var(--big); white-space: nowrap; }
+.calls button { width: 100%; min-height: 64px; display: flex; align-items: center; gap: 12px; border: 0; background: none; color: #a4150e; font: 700 min(42px, 10.4vw)/1 var(--big); white-space: nowrap; }
 .calls svg { animation: bellToggle 1.6s infinite; }
 
 .stock { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
@@ -40,7 +42,7 @@
 
 @media (max-width: 700px) {
   .page.desk { display: flex; }
-  .huge h1 { font-size: 78px; white-space: nowrap; }
+  .huge h1 { font-size: min(78px, 19.5vw); white-space: nowrap; }
   .huge h1 > .flaps { margin-bottom: 26px; font-size: min(155px, 39.7vw); }
   .huge h1 > span:last-child { display: block; }
   .stock { grid-template-columns: repeat(4, minmax(0, 1fr)); }
