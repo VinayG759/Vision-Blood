@@ -41,7 +41,7 @@ class Ask(BaseModel):
 
 
 def handle(room: Room, screen: Screen, text: str) -> Request | None:
-    """One message from a screen. Anything wrong is told to that screen only. Returns a request whose blood just arrived."""
+    """One message from a screen. Anything wrong is told to that screen only. Returns the request that moved a step."""
     try:
         message = json.loads(text) if len(text) <= MAX_MESSAGE else None
     except ValueError:
@@ -52,9 +52,7 @@ def handle(room: Room, screen: Screen, text: str) -> Request | None:
     id = message["id"]
     try:
         if message.get("type") == "event" and isinstance(message.get("event"), str):
-            request = room.book.apply(id, screen.site, message["event"])
-            room.tell_state()
-            return request if request.state == "received" else None
+            return room.book.apply(id, screen.site, message["event"])
         elif message.get("type") == "signal":
             other = room.book.get(id).other_side(screen.site)
             room.tell({"type": "signal", "id": id, "from": screen.site, "data": message.get("data")}, to=other)
@@ -137,9 +135,11 @@ def create_app(settings: Settings | None = None, clock: Callable[[], float] = ti
             while True:
                 text = await ws.receive_text()
                 rooms.get(code)  # marks the room as in use
-                arrived = handle(room, screen, text)
-                if arrived:
-                    await save(room.visit, arrived)
+                moved = handle(room, screen, text)
+                if moved:
+                    if moved.state == "received":
+                        await save(room.visit, moved)  # first, so whoever hears it reads the new count
+                    room.tell_state()
         except WebSocketDisconnect:
             pass
         finally:
