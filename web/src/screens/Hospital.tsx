@@ -106,7 +106,7 @@ export function Hospital({ home, finder, openCity, say, addresses }: HospitalPro
   const again = () => { finder.cancel(); find(); };
 
   const wanted = `${count(units)} of ${minus(group)}`;
-  const cards = <Cards places={[home, ...others]} home={home} answers={answers} asked={asked} best={stage.name === "near" ? stage.place : undefined} />;
+  const cards = <Cards places={[home, ...others]} home={home} answers={answers} asked={asked} best={stage.name === "near" ? stage.place : undefined} over={stage.name === "here"} />;
   const phones = <Phones places={[...others, "register"]} home={home} answers={answers} asked={asked} />;
 
   return (
@@ -191,21 +191,22 @@ function Call({ place }: { place: PlaceId }) {
   return <a className="call" href={dial(phone)}><Phone size={24} strokeWidth={2.5} aria-hidden="true" />Call {phone}</a>;
 }
 
-function status(place: PlaceId, asked: boolean, a?: Answer): [Look, string] {
+function status(place: PlaceId, asked: boolean, a?: Answer, over = false): [Look, string] {
+  if (!a && over) return ["old", "Not needed"];
   if (!a) return ["wait", !asked ? "About to ask" : place === "hilltop" ? "The register is checking" : "Asking its agent"];
   if (a.status === "has") return ["has", place === "hilltop" ? `Has ${a.units}, says the register` : `Has ${count(a.units)}`];
   if (a.status === "no") return ["no", a.units ? `Only ${count(a.units)}` : "Has none"];
   return a.status === "old" ? ["old", "Old stock list"] : ["no", a.status === "unclear" ? "Unclear reply, please call" : "No answer"];
 }
 
-interface ListProps { places: PlaceId[]; home: PlaceId; answers: Partial<Record<PlaceId, Answer>>; asked: PlaceId[]; best?: PlaceId }
+interface ListProps { places: PlaceId[]; home: PlaceId; answers: Partial<Record<PlaceId, Answer>>; asked: PlaceId[]; best?: PlaceId; over?: boolean }
 
-function Cards({ places, home, answers, asked, best }: ListProps) {
+function Cards({ places, home, answers, asked, best, over }: ListProps) {
   return (
     <ul className="cards">
       {places.map((id, i) => {
         const own = id === home;
-        const [look, words] = own ? ownStatus(answers[id]) : status(id, asked.includes(id), answers[id]);
+        const [look, words] = own ? ownStatus(answers[id]) : status(id, asked.includes(id), answers[id], over);
         return (
           <li key={id} className={id === best ? "best" : look} style={{ animationDelay: `${i * 0.12}s` }}>
             <span className="far">{own ? "Here" : `${km(home, id)} km`}<Mark look={look} /></span>

@@ -52,6 +52,8 @@ test("blood in its own storage: says so, and points at nobody else", async () =>
   tell({ type: "decided", decision: { state: "here", units: 2 } });
   expect(screen.getByRole("heading", { name: "You have it here" })).toBeTruthy();
   expect(screen.getByText("2 units of AB− in your own storage")).toBeTruthy();
+  expect(within(row("Riverside Blood Bank")).getByText("Not needed")).toBeTruthy(); // not left looking busy
+  expect(within(row("Eastside Blood Bank")).getByText("Has 3 units")).toBeTruthy();
   expect(screen.queryByRole("link", { name: /Call/ })).toBeNull();
   expect(city.highlight).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Start again" }));
