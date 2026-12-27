@@ -1,6 +1,8 @@
 from dataclasses import dataclass, field
 import os
 
+PLACES = ("lakeside", "northgate", "eastside", "riverside", "hilltop")
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -18,6 +20,7 @@ class Settings:
     llm_calls_per_ip_hour: int = 300
     llm_max_tokens: int = 600
     llm_max_body_kb: int = 128
+    database_urls: dict[str, str] = field(default_factory=dict, repr=False)
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -27,5 +30,6 @@ class Settings:
             site_origins=[o.strip().rstrip("/") for o in origins.split(",") if o.strip()],
             otari_api_key=os.environ.get("OTARI_API_KEY", "").strip(),
             llm_model=os.environ.get("LLM_MODEL", "").strip(),
+            database_urls={p: os.environ[f"DATABASE_URL_{p.upper()}"] for p in PLACES if os.environ.get(f"DATABASE_URL_{p.upper()}")},
             **{n: int(os.environ[n.upper()]) for n in numbers if os.environ.get(n.upper())},
         )

@@ -37,6 +37,7 @@ class Screen:
 class Room:
     code: str
     last_used: float
+    visit: str = field(default_factory=lambda: secrets.token_hex(8))  # this visitor's own copy of the stock
     book: RequestBook = field(default_factory=RequestBook)
     screens: list[Screen] = field(default_factory=list)
 

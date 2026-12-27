@@ -8,3 +8,5 @@ docs/calls/
 *.mp4
 .superpowers/
 design/ui/screens/
+.pgdata/
+.env.db

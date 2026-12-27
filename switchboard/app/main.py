@@ -2,28 +2,33 @@ import asyncio
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 import json
+import logging
 import time
 from typing import Literal
 
 import httpx
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, model_validator
 
 from .config import Settings
 from .llm_proxy import ModelProxy
-from .requests import NotAllowed
+from .requests import NotAllowed, Request
 from .rooms import Full, Room, Rooms, Screen
+from .stock import Stock, StockDown
 
 SITES = {"lakeside", "northgate", "eastside", "riverside", "register"}
 MAX_MESSAGE = 64 * 1024
+Place = Literal["lakeside", "northgate", "eastside", "riverside", "hilltop"]
+Group = Literal["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+log = logging.getLogger(__name__)
 
 
 class Ask(BaseModel):
     sender: Literal["lakeside", "northgate"] = Field(alias="from")
     to: Literal["lakeside", "northgate", "eastside", "riverside", "register"]
-    for_place: Literal["lakeside", "northgate", "eastside", "riverside", "hilltop"]
-    group: Literal["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+    for_place: Place
+    group: Group
     units: int = Field(ge=1, le=10)
 
     @model_validator(mode="after")
@@ -35,8 +40,8 @@ class Ask(BaseModel):
         return self
 
 
-def handle(room: Room, screen: Screen, text: str) -> None:
-    """One message from a screen. Anything wrong is told to that screen only."""
+def handle(room: Room, screen: Screen, text: str) -> Request | None:
+    """One message from a screen. Anything wrong is told to that screen only. Returns a request whose blood just arrived."""
     try:
         message = json.loads(text) if len(text) <= MAX_MESSAGE else None
     except ValueError:
@@ -47,8 +52,9 @@ def handle(room: Room, screen: Screen, text: str) -> None:
     id = message["id"]
     try:
         if message.get("type") == "event" and isinstance(message.get("event"), str):
-            room.book.apply(id, screen.site, message["event"])
+            request = room.book.apply(id, screen.site, message["event"])
             room.tell_state()
+            return request if request.state == "received" else None
         elif message.get("type") == "signal":
             other = room.book.get(id).other_side(screen.site)
             room.tell({"type": "signal", "id": id, "from": screen.site, "data": message.get("data")}, to=other)
@@ -63,14 +69,24 @@ def create_app(settings: Settings | None = None, clock: Callable[[], float] = ti
     settings = settings or Settings.from_env()
     rooms = Rooms(settings, clock)
     proxy = ModelProxy(settings, clock, llm_transport)
+    stock = Stock(settings.database_urls)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        keeping = asyncio.create_task(stock.keep())
         yield
+        keeping.cancel()
+        await stock.close()
         await proxy.close()
 
     app = FastAPI(title="Blood finder switchboard", lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=settings.site_origins, allow_methods=["GET", "POST"], allow_headers=["*"])
+
+    async def save(visit: str, r: Request) -> None:
+        try:
+            await stock.move(visit, r.id, r.for_place, r.sender, r.group, r.units)
+        except StockDown as e:
+            log.error("Delivery %s is not in the stock list of %s", r.id, e)
 
     @app.get("/health")
     async def health() -> dict:
@@ -79,9 +95,17 @@ def create_app(settings: Settings | None = None, clock: Callable[[], float] = ti
     @app.post("/api/rooms")
     async def new_room() -> dict:
         try:
-            return {"room": rooms.create().code}
+            room = rooms.create()
         except Full:
             raise HTTPException(503, "Too many people are testing right now. Try again in a few minutes.")
+        return {"room": room.code, "visit": room.visit}
+
+    @app.get("/api/stock/{place}")
+    async def read_stock(place: Place, group: Group, visit: str = Query("", max_length=32)) -> dict:
+        try:
+            return await stock.read(place, group, visit)
+        except StockDown:
+            raise HTTPException(503, "The stock list cannot be read right now.")
 
     @app.post("/api/rooms/{code}/requests")
     async def ask(code: str, body: Ask) -> dict:
@@ -113,7 +137,9 @@ def create_app(settings: Settings | None = None, clock: Callable[[], float] = ti
             while True:
                 text = await ws.receive_text()
                 rooms.get(code)  # marks the room as in use
-                handle(room, screen, text)
+                arrived = handle(room, screen, text)
+                if arrived:
+                    await save(room.visit, arrived)
         except WebSocketDisconnect:
             pass
         finally:

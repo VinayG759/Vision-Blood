@@ -1,0 +1,29 @@
+{
+  "lakeside": {
+    "name": "Lakeside Hospital", "kind": "hospital", "address": "1 Lake Road", "phone": "000 555 0142", "beds": 240,
+    "stock": {"A+": 9, "A-": 1, "B+": 8, "B-": 0, "AB+": 5, "AB-": 0, "O+": 12, "O-": 0},
+    "staff": [["Dr. Meera Nair", "Emergency doctor", true], ["Dr. Arjun Rao", "Surgeon", true], ["Dr. Leela Thomas", "Anaesthetist", false], ["Kiran Das", "Blood storage", true]],
+    "equipment": [["Operating theatre", 6, 2], ["Ventilator", 18, 5], ["Ambulance", 4, 1], ["Blood fridge", 2, 1]]
+  },
+  "northgate": {
+    "name": "Northgate Hospital", "kind": "hospital", "address": "40 North Gate", "phone": "000 555 0119", "beds": 160,
+    "stock": {"A+": 6, "A-": 2, "B+": 5, "B-": 0, "AB+": 3, "AB-": 0, "O+": 7, "O-": 0},
+    "staff": [["Dr. Sana Qureshi", "Emergency doctor", true], ["Dr. Vivek Menon", "Surgeon", false], ["Dr. Anita Paul", "Anaesthetist", true], ["Rohan Shetty", "Blood storage", true]],
+    "equipment": [["Operating theatre", 4, 1], ["Ventilator", 10, 3], ["Ambulance", 3, 2], ["Blood fridge", 1, 1]]
+  },
+  "eastside": {
+    "name": "Eastside Blood Bank", "kind": "bank", "address": "12 East Street", "phone": "000 555 0187",
+    "stock": {"A+": 5, "A-": 2, "B+": 6, "B-": 1, "AB+": 4, "AB-": 3, "O+": 8, "O-": 0},
+    "staff": [["Farah Ali", "Desk", true], ["Joseph Mathew", "Rider", true]], "equipment": []
+  },
+  "riverside": {
+    "name": "Riverside Blood Bank", "kind": "bank", "address": "3 River Walk", "phone": "000 555 0163",
+    "stock": {"A+": 7, "A-": 3, "B+": 4, "B-": 0, "AB+": 2, "AB-": 2, "O+": 9, "O-": 1},
+    "staff": [["Deepa Iyer", "Desk", true], ["Imran Khan", "Rider", true]], "equipment": []
+  },
+  "hilltop": {
+    "name": "Hilltop Blood Bank", "kind": "bank", "address": "88 Hill Top", "phone": "000 555 0154",
+    "stock": {"A+": 4, "A-": 1, "B+": 3, "B-": 0, "AB+": 2, "AB-": 2, "O+": 5, "O-": 1},
+    "staff": [["Tara Joseph", "Desk", true]], "equipment": []
+  }
+}
