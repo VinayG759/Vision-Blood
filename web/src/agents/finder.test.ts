@@ -22,31 +22,82 @@ class FakeEngine implements FinderEngine {
     if (decision === "allow") this.emit({ kind: "remote_call", phase: "start", id: site, peerOrigin: HOSTS[site] });
     return decision;
   }
+  storage(text: string, status = "ok") { this.emit({ kind: "tool", phase: "end", status, tool: "storage_agent", resultPreview: text }); }
   reply(site: string, responsePreview: string) { this.emit({ kind: "remote_call", phase: "end", status: "ok", id: site, peerOrigin: HOSTS[site], responsePreview }); }
   error(site: string) { this.emit({ kind: "remote_call", phase: "end", status: "error", id: site, peerOrigin: HOSTS[site], error: "down" }); }
 }
 
 const Q = "Do you have 2 units of AB- blood now? Start your reply with: STOCK <place> AB- <units> <hours since update>";
-let engine: FakeEngine, events: FinderEvent[], finder: Finder, made: number;
+let engine: FakeEngine, own: FakeEngine, events: FinderEvent[], finder: Finder, made: number;
 const names = () => events.map((e) => (e.type === "decided" ? `${e.decision.state}${e.decision.state === "found" ? ":" + e.decision.place : ""}` : e.type === "asked" ? `asked:${e.place}` : e.type === "replied" ? `${e.answer.place}:${e.answer.status}` : e.type));
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
 beforeEach(() => {
   vi.useFakeTimers();
-  engine = new FakeEngine(); events = []; made = 0;
-  finder = new Finder(async () => { made++; return engine; }, "lakeside", ADDRESSES);
+  engine = new FakeEngine(); own = new FakeEngine(); events = []; made = 0;
+  finder = new Finder(async () => (made++ % 2 ? own : engine), "lakeside", ADDRESSES);
 });
 afterEach(() => vi.useRealTimers());
 
-async function start() {
+/** A search where this hospital's storage has already said it has none, unless told otherwise. */
+async function start(storage: string | null = "STOCK lakeside AB- 0 1") {
   void finder.search("AB-", 2, (e) => events.push(e));
   await settle();
+  if (storage) { own.storage(storage); events = []; }
   for (const s of Object.keys(HOSTS)) await engine.ask(s, Q);
 }
 
 test("sends the agent one message with the exact question", async () => {
   await start();
   expect(engine.messages).toEqual([`FIND: ${Q}`]);
+});
+
+describe("the hospital's own storage, checked at the same time", () => {
+  test("both agents start together, and the storage agent may contact no one", async () => {
+    await start(null);
+    expect([engine.messages, own.messages]).toEqual([[`FIND: ${Q}`], [`OWN: ${Q}`]]);
+    expect(await own.onConsent!({ peerOrigin: "e.test", requestText: Q })).toBe("decline");
+  });
+  test("nothing is decided until the storage has answered, then at once", async () => {
+    await start(null);
+    engine.reply("eastside", "STOCK eastside AB- 3 1");
+    expect(names().at(-1)).toBe("eastside:has");
+    own.storage("STOCK lakeside AB- 1 1");
+    expect(names().slice(-2)).toEqual(["lakeside:no", "found:eastside"]);
+  });
+  test("enough in storage ends the search: nobody else is told anything", async () => {
+    await start(null);
+    engine.reply("eastside", "STOCK eastside AB- 3 1");
+    own.storage("STOCK lakeside AB- 2 1");
+    engine.reply("riverside", "STOCK riverside AB- 2 1");
+    expect(names().slice(-2)).toEqual(["lakeside:has", "here"]);
+  });
+  test("a storage list that cannot be read does not hold up the search", async () => {
+    await start(null);
+    engine.reply("eastside", "STOCK eastside AB- 3 1");
+    own.fail(new Error("down"));
+    await settle();
+    expect(names().slice(-2)).toEqual(["lakeside:failed", "found:eastside"]);
+  });
+  test("an agent that ends without checking counts as not read", async () => {
+    await start(null);
+    own.finish();
+    await settle();
+    expect(names().at(-1)).toBe("lakeside:failed");
+  });
+  test("a silent storage stops holding things up after 25 seconds", async () => {
+    await start(null);
+    engine.reply("eastside", "STOCK eastside AB- 3 1");
+    await vi.advanceTimersByTimeAsync(25_100);
+    expect(names().at(-1)).toBe("found:eastside");
+  });
+  test("the AI service failing for everyone still says why", async () => {
+    await start(null);
+    engine.fail(new Error("Used up."));
+    own.fail(new Error("Used up."));
+    await settle();
+    expect(events.at(-1)).toEqual({ type: "failed", reason: "Used up." });
+  });
 });
 
 test("reports each site as it is asked and as it answers, then the nearest", async () => {
@@ -90,7 +141,7 @@ test("one site failing still gives an answer", async () => {
 test("pressing twice runs one search", async () => {
   await start();
   await finder.search("O+", 1, () => { throw new Error("a second search ran"); });
-  expect(made).toBe(1);
+  expect(made).toBe(2); // one search is two agents
 });
 
 test("nobody has enough", async () => {
@@ -109,6 +160,7 @@ test("no site answering is a failure, not 'nobody has it'", async () => {
 test("a site the agent never reached counts as failed once it has finished", async () => {
   void finder.search("AB-", 2, (e) => events.push(e));
   await settle();
+  own.storage("STOCK lakeside AB- 0 1");
   await engine.ask("riverside", Q);
   engine.reply("riverside", "STOCK riverside AB- 2 1");
   expect(names().at(-1)).toBe("riverside:has"); // Eastside is nearer and might still answer
@@ -139,6 +191,7 @@ test("blood found late still counts when nobody else had it", async () => {
 test("the AI service failing says why", async () => {
   void finder.search("AB-", 2, (e) => events.push(e));
   await settle();
+  own.storage("STOCK lakeside AB- 0 1");
   engine.fail(new Error("Today's free allowance is used up."));
   await settle();
   expect(events.at(-1)).toEqual({ type: "failed", reason: "Today's free allowance is used up." });
@@ -161,5 +214,5 @@ test("cancelling silences the old search and lets a new one start", async () => 
   expect(names().some((n) => n.startsWith("eastside:") || n.startsWith("found"))).toBe(false);
   void finder.search("O+", 1, () => {});
   await settle();
-  expect(made).toBe(2);
+  expect(made).toBe(4);
 });

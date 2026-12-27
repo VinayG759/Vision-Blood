@@ -109,7 +109,14 @@ def test_wrong_questions_are_refused(client, path):
     assert client.get(path).status_code == 422
 
 
-def test_received_blood_changes_the_stock_for_this_visitor_only(client):
+def test_received_blood_changes_the_stock_for_this_visitor_only(client, monkeypatch):
+    move = Stock.move
+
+    async def slowly(*args):
+        await asyncio.sleep(0.3)
+        return await move(*args)
+
+    monkeypatch.setattr(Stock, "move", slowly)  # the screens may hear "received" only once it is saved
     made = client.post("/api/rooms").json()
     code, visit = made["room"], made["visit"]
     with client.websocket_connect(f"/ws/{code}/lakeside") as hospital, client.websocket_connect(f"/ws/{code}/eastside") as bank:
@@ -118,10 +125,7 @@ def test_received_blood_changes_the_stock_for_this_visitor_only(client):
             ws.send_json({"type": "event", "id": id, "event": event})
             while not any(r["state"] == {"alarm_on": "alarm_on", "call": "calling", "answer": "talking", "hang_up": "confirmed"}.get(event, event) for r in ws.receive_json().get("requests", [])):
                 pass
-        hospital.send_json({"type": "event", "id": "x", "event": "x"})  # answered only once the move is saved
-        while hospital.receive_json()["type"] != "error":
-            pass
-    assert read(client, visit=visit).json()["units"] == 1
+        assert read(client, visit=visit).json()["units"] == 1
     assert read(client).json()["units"] == 3
 
 

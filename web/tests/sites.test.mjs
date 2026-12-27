@@ -3,7 +3,7 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { buildAgentFiles, SITES } from "../scripts/agent-files.mjs";
 import { PLACES } from "../src/data/places.ts";
 
@@ -28,12 +28,22 @@ describe.each(SITES)("%s", (site) => {
     expect(complaints).toEqual([]);
   }, 30_000);
 
-  test("shares exactly the stock in the places list", async () => {
-    const { checkStock } = await import(`file://${path.join(out, site, "bridge", "stock-action.js").replaceAll("\\", "/")}`);
+  test("reads its stock from its own database, for this visitor", async () => {
+    const { stockAction } = await import(`file://${path.join(out, site, "bridge", "stock-action.js").replaceAll("\\", "/")}`);
     const place = site === "register" ? "hilltop" : site;
-    for (const [group, units] of Object.entries(PLACES[place].stock)) {
-      expect(checkStock({ group })).toEqual([{ place, name: PLACES[place].name, group, units, hoursSinceUpdate: 1 }]);
-    }
+    const asked = [];
+    vi.stubGlobal("fetch", async (url) => (asked.push(String(url)), Response.json({ place, units: 3 })));
+    expect(await stockAction.execute({ group: "AB-" }, { slyData: { visit: "abc" } })).toEqual({ place, units: 3 });
+    expect(asked).toEqual([`http://localhost:8790/api/stock/${place}?group=AB-&visit=abc`]);
+    vi.stubGlobal("fetch", async () => new Response("", { status: 503 }));
+    await expect(stockAction.execute({ group: "AB-" }, { slyData: {} })).rejects.toThrow("cannot be read");
+    vi.unstubAllGlobals();
+  });
+
+  test("has two agents, each with its own job", async () => {
+    const agents = (await network(site)).tools.filter((a) => a.instructions);
+    expect(agents.map((a) => a.name)).toEqual(HOSPITALS.includes(site) ? ["blood_finder", "storage_agent"] : [`${site}_desk`, "alert_agent"]);
+    expect(agents[0].tools).toContain(agents[1].name);
   });
 
   test("lets any site read its stock, and nothing else", async () => {

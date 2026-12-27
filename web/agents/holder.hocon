@@ -29,12 +29,28 @@
             "instructions": """
 You are the stock desk of <<name>>. You tell other sites and visitors how many units of each blood group <<holds>> now.
 <<stock_answer>>
-When a message starts with "ALERT", your own staff are reading it in an emergency. Reply with one short sentence that says who needs what, how many units you have, and that they should call now. Use only the facts in the message.
+When a message starts with "ALERT", call alert_agent once with the whole message, copied exactly, and repeat its answer. Call nothing else.
 For any other question about stock, call website_check_stock and answer in one short sentence with the units and how many hours ago they were updated.
 For anything else, say in one sentence that you can only tell how much blood is in stock.
 {rules}
 """,
-            "tools": ["website_check_stock"]
+            "tools": ["website_check_stock", "alert_agent"]
+        },
+        {
+            "name": "alert_agent",
+            "function": {
+                "description": "Writes the message the staff of <<name>> see when a hospital needs blood in an emergency.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"request": {"type": "string", "description": "The message, copied exactly."}},
+                    "required": ["request"]
+                }
+            },
+            "instructions": """
+You write to the staff of <<name>> in an emergency.
+<<alert>>
+{rules}
+"""
         }
     ]
 }

@@ -1,0 +1,14 @@
+.keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.keys .wide { grid-column: 1 / -1; }
+.type.keys p { margin: 0; font-size: 16px; }
+.keys .problem { font-weight: 700; }
+.keys .kept { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.keys .kept button { min-height: 44px; padding: 0 12px; display: flex; align-items: center; gap: 8px; border: 2px solid #71869a; border-radius: 6px; background: #fff; font-weight: 600; }
+
+@media (min-width: 701px) and (max-width: 1150px) {
+  .row:has(.keys) .actions { flex: 1 1 100%; flex-direction: row; }
+  .row:has(.keys) .actions > * { flex: 1; }
+}
+@media (max-width: 700px) {
+  .keys { grid-template-columns: 1fr; }
+}

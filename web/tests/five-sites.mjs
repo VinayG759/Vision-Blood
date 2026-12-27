@@ -31,12 +31,12 @@ export async function startFiveSites() {
 }
 
 /** Runs one message on a site's own agent, as its page would, and reports what the runtime really did. */
-export async function say(browser, site, message, approve = "all") {
+export async function say(browser, site, message, approve = "all", visit) {
   const page = await browser.newPage();
   try {
     await page.goto(`http://localhost:${8101 + SITES.indexOf(site)}/say.html`);
     await page.waitForFunction(() => window.say);
-    return await page.evaluate((job) => window.say(job), { message, approve });
+    return await page.evaluate((job) => window.say(job), { message, approve, visit });
   } finally {
     await page.close();
   }

@@ -3,18 +3,19 @@ import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi, type Mock } from "vitest";
 import type { FinderEvent } from "../agents/finder";
-import type { Answer } from "../agents/reply";
+import { question, type Answer } from "../agents/reply";
 import type { City } from "../city/city";
 import { Hospital } from "./Hospital";
 
 let tell: (e: FinderEvent) => void, finder: any, city: Record<keyof City, ReturnType<typeof vi.fn>>, say: Mock<(words: string) => Promise<string>>;
 const user = userEvent.setup();
+const ADDRESSES = { lakeside: "https://l.test", northgate: "https://n.test", eastside: "https://e.test", riverside: "https://r.test", register: "https://reg.test" };
 
 beforeEach(async () => {
   finder = { search: vi.fn(async (_g, _u, on) => { tell = (e) => act(() => on(e)); }), cancel: vi.fn(), next: vi.fn() };
   city = Object.fromEntries(["setHome", "need", "ask", "reply", "highlight", "none", "ring", "talk", "ride", "reset", "destroy", "speed"].map((k) => [k, vi.fn()])) as typeof city;
   say = vi.fn(async () => "I put 1 unit of B- in the request. Check it and press the button.");
-  render(<Hospital home="lakeside" finder={finder} openCity={async () => city as unknown as City} say={say} />);
+  render(<Hospital home="lakeside" finder={finder} openCity={async () => city as unknown as City} say={say} addresses={ADDRESSES} />);
   await act(async () => {});
 });
 afterEach(cleanup);
@@ -23,15 +24,40 @@ const answer = (place: Answer["place"], status: Answer["status"], units = 0): Fi
 const find = () => user.click(screen.getByRole("button", { name: "Find blood now" }));
 const row = (name: string) => screen.getByText(name).closest("li")!;
 
-test("starts on AB negative, two units, and says what this hospital has", () => {
+test("starts on AB negative, two units, and claims nothing about stock it has not checked", () => {
   expect(screen.getByRole("button", { name: "AB−", pressed: true })).toBeTruthy();
-  expect(screen.getByText("You have 0 units of AB− here.")).toBeTruthy();
+  expect(screen.queryByText(/You have/)).toBeNull();
   expect(screen.getByText("Made-up places and stock")).toBeTruthy();
 });
 
-test("does not ask others when this hospital has enough", async () => {
-  await user.click(screen.getByRole("button", { name: "O+" }));
-  expect((screen.getByRole("button", { name: "You have enough here" }) as HTMLButtonElement).disabled).toBe(true);
+test("shows which sites are asked, and the exact question, before the press", async () => {
+  const sites = within(screen.getByRole("list", { name: "Sites that will be asked" }));
+  expect(sites.getAllByRole("listitem").map((l) => l.textContent)).toEqual(["Northgate Hospitaln.test", "Eastside Blood Banke.test", "Riverside Blood Bankr.test", "National Blood Registerreg.test"]);
+  await user.click(screen.getByRole("button", { name: "One more" }));
+  expect(screen.getByText(question("AB-", 3))).toBeTruthy();
+});
+
+test("this hospital's own storage is checked on its own card", async () => {
+  await find();
+  expect(within(row("Your own storage")).getByText("Checking")).toBeTruthy();
+  tell(answer("lakeside", "failed"));
+  expect(within(row("Your own storage")).getByText("Could not check, please look")).toBeTruthy();
+  expect(city.reply).not.toHaveBeenCalled();
+});
+
+test("blood in its own storage: says so, and points at nobody else", async () => {
+  await find();
+  tell(answer("eastside", "has", 3));
+  tell(answer("lakeside", "has", 2));
+  tell({ type: "decided", decision: { state: "here", units: 2 } });
+  expect(screen.getByRole("heading", { name: "You have it here" })).toBeTruthy();
+  expect(screen.getByText("2 units of AB− in your own storage")).toBeTruthy();
+  expect(within(row("Riverside Blood Bank")).getByText("Not needed")).toBeTruthy(); // not left looking busy
+  expect(within(row("Eastside Blood Bank")).getByText("Has 3 units")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /Call/ })).toBeNull();
+  expect(city.highlight).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Start again" }));
+  expect(screen.getByRole("heading", { name: "Which blood do you need?" })).toBeTruthy();
 });
 
 test("one press asks for exactly what is on the screen", async () => {
@@ -55,7 +81,7 @@ test("each place changes only when its own reply is in", async () => {
   expect(within(row("Riverside Blood Bank")).getByText("Has 2 units")).toBeTruthy();
   expect(within(row("Hilltop Blood Bank")).getByText("Old stock list")).toBeTruthy();
   expect(within(row("Eastside Blood Bank")).getByText("Asking its agent")).toBeTruthy();
-  expect(screen.getAllByRole("listitem").map((l) => l.textContent!.match(/\d+ km/)![0])).toEqual(["4 km", "5 km", "6 km", "9 km"]);
+  expect(screen.getAllByRole("listitem").map((l) => l.textContent!.match(/\d+ km|Here/)![0])).toEqual(["Here", "4 km", "5 km", "6 km", "9 km"]);
 });
 
 test("the nearest place is announced with its number", async () => {

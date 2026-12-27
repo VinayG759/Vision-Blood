@@ -1,9 +1,10 @@
 """Makes one PostgreSQL database per place, each with its own login that opens nothing else.
 
     uv run python -m scripts.databases local     a server of our own on this computer, port 5433
+    uv run python -m scripts.databases stop      stops that server; what is in it stays
     uv run python -m scripts.databases create    on the server in ADMIN_DATABASE_URL (Railway)
 
-Both write the addresses to .env.db, which is never committed.
+"local" and "create" write the addresses to .env.db, which is never committed.
 """
 
 import asyncio
@@ -87,8 +88,10 @@ class LocalServer:
 
 
 def main(what: str) -> None:
+    server = LocalServer(ROOT / ".pgdata" / "data", port=5433)
+    if what == "stop":
+        return server.stop()
     if what == "local":
-        server = LocalServer(ROOT / ".pgdata" / "data", port=5433)
         server.data.parent.mkdir(exist_ok=True)
         server.start()
         admin_url = server.admin_url

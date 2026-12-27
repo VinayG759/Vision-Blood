@@ -38,9 +38,10 @@ export async function buildAgentFiles(site, env, out) {
     holds: site === "register" ? "Hilltop Blood Bank, a bank with no website of its own, holds" : "it holds",
     rules: await text("shared-rules.txt"),
     stock_answer: await text("stock-answer.txt"),
+    alert: await text("alert.txt"),
     link_labels: JSON.stringify(Object.fromEntries(partners.map((s, i) => [urls[i], PLACES[s].name]))),
     partner_tools: partners.map((s) => `${s}_blood`).join(", "),
-    tools: JSON.stringify([...actions.map((a) => `website_${a}`), ...urls]),
+    tools: JSON.stringify([...actions.map((a) => `website_${a}`), "storage_agent", ...urls]),
   };
   const hocon = (await text(hospital ? "hospital.hocon" : "holder.hocon")).replace(/<<(\w+)>>/g, (_, key) => {
     if (!(key in fill)) throw new Error(`Nothing fills <<${key}>>.`);
@@ -63,7 +64,6 @@ export async function buildAgentFiles(site, env, out) {
   };
   const { parseHocon } = await import("../toolkit/runtime/hocon.js");
   manifest.networks[0].sample_queries = parseHocon(hocon).metadata.sample_queries;
-  const stock = [{ place: answersFor.id, name: answersFor.name, units: answersFor.stock, hoursSinceUpdate: answersFor.stockAgeHours }];
 
   await mkdir(path.join(out, "bridge"), { recursive: true });
   await cp(source("toolkit", "runtime"), path.join(out, "runtime"), { recursive: true });
@@ -71,7 +71,7 @@ export async function buildAgentFiles(site, env, out) {
     writeFile(path.join(out, `${name}.hocon`), hocon + "\n"),
     writeFile(path.join(out, "agent-manifest.json"), json(manifest)),
     writeFile(path.join(out, "links.json"), json({ version: 1, networks: { [name]: {} } })),
-    writeFile(path.join(out, "bridge", "stock.js"), `export const STOCK = ${JSON.stringify(stock)};\n`),
+    writeFile(path.join(out, "bridge", "stock.js"), `export const STOCK_AT = ${JSON.stringify(`${at.switchboard}/api/stock/${answersFor.id}`)};\n`),
     cp(source("agents", "stock-action.js"), path.join(out, "bridge", "stock-action.js")),
     cp(source("agents", "bridge-actions.js"), path.join(out, "bridge", "bridge-actions.js")),
     cp(source("agents", "site-actions.js"), path.join(out, "site-actions.js")),

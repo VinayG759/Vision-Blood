@@ -3,6 +3,8 @@ import type { Answer } from "./reply";
 
 export type Decision =
   | { state: "waiting" }
+  /** This hospital has enough itself, so no one else is told. */
+  | { state: "here"; units: number }
   | { state: "found"; place: PlaceId; units: number; km: number }
   | { state: "none" };
 
