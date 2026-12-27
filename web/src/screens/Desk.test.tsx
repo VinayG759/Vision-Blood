@@ -121,7 +121,7 @@ test("the agent gets the real facts and its answer is shown as its own line", as
   expect(screen.getByText(/Please call them now/)).toBeTruthy();
 });
 
-test.each([["fails", () => Promise.reject(new Error("no credit"))], ["never answers", () => new Promise<string>(() => {})]])("the alarm is complete when the agent %s", async (_, answer) => {
+test.each([["invents a number", async () => "Lakeside needs 2 units of AB- and we have 7, please call them now."], ["fails", () => Promise.reject(new Error("no credit"))], ["never answers", () => new Promise<string>(() => {})]])("the alarm is complete when the agent %s", async (_, answer) => {
   say.mockImplementation(answer);
   await onShift(request());
   expect(title()).toBe("AB− needed now");
@@ -247,6 +247,7 @@ test("opened without a hospital's link, it says that nothing can ring here", asy
 
 test("the register passes it on to Hilltop, then confirms with the hospital", async () => {
   readStock.mockResolvedValue(2);
+  say.mockResolvedValue("Lakeside Hospital needs 2 units of AB- and Hilltop Blood Bank has 2, please call now.");
   await onShift(request("sent", { to: "register", for_place: "hilltop" }));
   expect(title()).toBe("Call Hilltop now");
   expect(screen.getByText("Lakeside Hospital needs 2 units of AB−. Hilltop has 2, but no website of its own.")).toBeTruthy();

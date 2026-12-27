@@ -171,6 +171,13 @@ function useStock(readStock: ReadStock, group: Group): number | null | undefined
   return units;
 }
 
+/** What the site's agent says about the alarm. A line with a number we did not give it is not shown: it is made up. */
+async function agentLine(say: Say, facts: string): Promise<string> {
+  const numbers = (words: string): string[] => words.match(/\d+/g) ?? [];
+  const line = (await say(facts)).trim(), given = new Set(numbers(facts));
+  return numbers(line).every((n) => given.has(n)) ? line : "";
+}
+
 /* ---------- the screens ---------- */
 
 function Alarm({ request: r, readStock, say, lines, onCall }: { request: BloodRequest; readStock: ReadStock; say: Say; lines: Map<string, Promise<string>>; onCall: () => void }) {
@@ -184,9 +191,9 @@ function Alarm({ request: r, readStock, say, lines, onCall }: { request: BloodRe
     let gone = false;
     if (!lines.has(r.id)) {
       const have = stock === null ? "" : forOther ? ` ${holder.name} has ${count(stock)}.` : ` We have ${count(stock)}.`;
-      lines.set(r.id, say(`ALERT ${from.name}, ${far} km away, needs ${count(r.units)} of ${r.group}.${have} Phone ${from.phone}.`));
+      lines.set(r.id, agentLine(say, `ALERT ${from.name}, ${far} km away, needs ${count(r.units)} of ${r.group}.${have} Phone ${from.phone}.`));
     }
-    lines.get(r.id)!.then((words) => { if (!gone) setLine(words.trim()); }, () => {}); // no line is fine: the facts are already on the screen
+    lines.get(r.id)!.then((words) => { if (!gone) setLine(words); }, () => {}); // no line is fine: the facts are already on the screen
     return () => { gone = true; };
   }, [stock]);
 
