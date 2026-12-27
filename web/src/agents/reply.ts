@@ -11,7 +11,7 @@ export interface Answer {
 const MAX_STOCK_AGE_HOURS = 24;
 
 export function question(group: Group, units: number): string {
-  return `Do you have ${units} units of ${group} blood now? Start your reply with: STOCK <place> ${group} <units> <hours since update>`;
+  return `Do you have ${units} units of ${group} blood now?`;
 }
 
 /**

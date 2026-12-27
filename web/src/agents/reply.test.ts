@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { question, readStockLines } from "./reply";
 
 describe("question", () => {
-  it("asks for the group and units and says how to reply", () => {
+  it("asks one plain question, with nothing after it that an AI could leave out", () => {
     expect(question("AB-", 2)).toBe(
-      "Do you have 2 units of AB- blood now? Start your reply with: STOCK <place> AB- <units> <hours since update>",
+      "Do you have 2 units of AB- blood now?",
     );
   });
   it("fits the 140 characters a partner accepts", () => {

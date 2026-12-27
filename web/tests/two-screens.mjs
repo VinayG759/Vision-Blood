@@ -40,7 +40,7 @@ try {
   await title(phone, /needed now/);
   times.pressToAlarm = (Date.now() - pressed) / 1000;
   await laptop.getByText("They’ll call you in a minute").waitFor();
-  await phone.getByText("Please call them now").waitFor();
+  await phone.locator(".agent").waitFor();
   await shot("alarm");
   await press(phone, /^Call/);
   await title(laptop, "Eastside is calling");

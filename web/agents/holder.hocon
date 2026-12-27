@@ -4,7 +4,7 @@
         "description": "<<description>>",
         "sample_queries": ["Do you have 2 units of AB- blood now?", "How much O+ do you have?", "Is this a real blood bank?"]
     },
-    "llm_config": {"model_name": "alibaba/qwen3.8-flash"},
+    "llm_config": {"model_name": "deepseek/deepseek-v4.1-flash-1017"},
     "max_steps": 6,
     "cruse": {"version": 1},
     "commondefs": {

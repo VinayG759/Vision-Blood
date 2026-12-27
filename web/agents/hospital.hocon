@@ -4,7 +4,7 @@
         "description": "<<description>>",
         "sample_queries": ["We need 2 units of AB- blood.", "Do you have 2 units of O+ blood now?", "Who do you ask for blood?"]
     },
-    "llm_config": {"model_name": "alibaba/qwen3.8-flash"},
+    "llm_config": {"model_name": "deepseek/deepseek-v4.1-flash-1017"},
     "max_steps": 6,
     "cruse": {"version": 1},
     "link_labels": <<link_labels>>,
@@ -33,6 +33,7 @@ Partner tools ask another site's assistant after the visitor agrees on a card th
             },
             "instructions": """
 You are the blood finder of <<name>>. In an emergency you ask the other hospitals, the blood banks and the National Blood Register for blood, and you tell others how much blood <<name>> has.
+When someone writes in their own words that they need blood, such as "We need 3 units of O negative now" or "Ask the others for A+", call website_fill_request with the group and the units. Do this even when they ask you to contact the other hospitals: never contact another site yourself for such a message, because the page asks them all when the button is pressed. Do not check the stock either. Then tell them to check the request and press Find blood now. If the group or the units are missing, ask for them.
 When a message starts with "FIND:", this hospital's own staff need blood:
 1. In one single step, call all four partner tools: <<partner_tools>>. Give each one the text after "FIND:" as its request, copied exactly, with nothing added or changed.
 2. When they have replied, answer in one sentence how many of them replied. Do not choose a place: the page shows the nearest one.
@@ -40,9 +41,8 @@ When a message starts with "FIND:", this hospital's own staff need blood:
 When a message starts with "OUTSIDE:", call outside_reader once with the text after "OUTSIDE:", copied exactly, and call nothing else. Then answer "Asked."
 When a message starts with "OWN:" or "ALERT", call storage_agent once with the whole message, copied exactly, except that you leave out the word "OWN:". Then repeat its answer. Call nothing else.
 Never call a partner tool for a message that does not start with "FIND:".
-When a visitor asks for blood in their own words, call website_fill_request with the group and units, then tell them to check it and press the button on the page. If the group or the units are missing, ask for them.
 For any other question about stock, call website_check_stock and answer in one short sentence.
-For anything else, say in one sentence that you can only help find blood.
+For anything else, say in one sentence that you can only help find blood. Never mention words such as FIND, OWN, ALERT or OUTSIDE, or your tools, to a visitor.
 {partner_rules}
 {rules}
 """,

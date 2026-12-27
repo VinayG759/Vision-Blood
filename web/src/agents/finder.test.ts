@@ -27,7 +27,7 @@ class FakeEngine implements FinderEngine {
   error(site: string) { this.emit({ kind: "remote_call", phase: "end", status: "error", id: site, peerOrigin: HOSTS[site], error: "down" }); }
 }
 
-const Q = "Do you have 2 units of AB- blood now? Start your reply with: STOCK <place> AB- <units> <hours since update>";
+const Q = "Do you have 2 units of AB- blood now?";
 let engine: FakeEngine, own: FakeEngine, events: FinderEvent[], finder: Finder, made: number;
 const names = () => events.map((e) => (e.type === "decided" ? `${e.decision.state}${e.decision.state === "found" ? ":" + e.decision.place : ""}` : e.type === "asked" ? `asked:${e.place}` : e.type === "replied" ? `${e.answer.place}:${e.answer.status}` : e.type));
 const settle = () => vi.advanceTimersByTimeAsync(0);
