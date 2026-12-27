@@ -183,7 +183,7 @@ function Alarm({ request: r, readStock, say, lines, onCall }: { request: BloodRe
     if (stock === undefined) return;
     let gone = false;
     if (!lines.has(r.id)) {
-      const have = stock === null ? "" : forOther ? ` ${holder.name} has ${stock}.` : ` We have ${stock}.`;
+      const have = stock === null ? "" : forOther ? ` ${holder.name} has ${count(stock)}.` : ` We have ${count(stock)}.`;
       lines.set(r.id, say(`ALERT ${from.name}, ${far} km away, needs ${count(r.units)} of ${r.group}.${have} Phone ${from.phone}.`));
     }
     lines.get(r.id)!.then((words) => { if (!gone) setLine(words.trim()); }, () => {}); // no line is fine: the facts are already on the screen

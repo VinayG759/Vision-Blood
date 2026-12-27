@@ -4,12 +4,10 @@
 .city ~ .panel { flex: none; }
 .city ~ .panel .row { min-height: 200px; }
 .city ~ .panel .pict, .city ~ .panel .orb { display: none; }
-.panel .head { flex-basis: 280px; }
-.panel .middle { flex-basis: 340px; }
 .panel .sub { text-wrap: balance; }
 .panel .actions { flex: 0.74 1 240px; flex-direction: column; }
 .panel.in-call .actions { flex-direction: row; }
-.in-call .actions > * { flex: 1; }
+.in-call .actions > * { flex: 1; padding: 8px 10px; white-space: nowrap; }
 .panel .actions svg { width: 26px; height: 26px; stroke-width: 2.4; }
 .pict { display: block; margin-left: -8px; }
 .shake { animation: bellToggle 1.6s infinite; transform-origin: 50% 40%; }
@@ -53,8 +51,14 @@
 .orb i:nth-child(3) { animation-delay: 1.4s; }
 @keyframes ripple { 0% { transform: scale(1); opacity: 0.9; } 100% { transform: scale(1.9); opacity: 0; } }
 
+@media (min-width: 701px) {
+  .panel .head { flex-basis: 280px; }
+  .panel .middle { flex-basis: 340px; }
+}
+
 /* On a phone the texts sit in the middle and the buttons stay under the thumb, also when the screen is short. */
 @media (max-width: 700px) {
+  .page:has(.panel) { overflow: clip; }
   .panel { padding-top: 0; }
   .panel .row { display: contents; }
   .panel .head { gap: 16px; margin-top: auto; }
