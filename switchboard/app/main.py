@@ -1,14 +1,17 @@
 import asyncio
 from collections.abc import Callable
+from contextlib import asynccontextmanager
 import json
 import time
 from typing import Literal
 
+import httpx
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, model_validator
 
 from .config import Settings
+from .llm_proxy import ModelProxy
 from .requests import NotAllowed
 from .rooms import Full, Room, Rooms, Screen
 
@@ -55,10 +58,18 @@ def handle(room: Room, screen: Screen, text: str) -> None:
         screen.tell({"type": "error", "reason": "not_allowed", "id": id})
 
 
-def create_app(settings: Settings | None = None, clock: Callable[[], float] = time.monotonic) -> FastAPI:
+def create_app(settings: Settings | None = None, clock: Callable[[], float] = time.monotonic,
+               llm_transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     rooms = Rooms(settings, clock)
-    app = FastAPI(title="Blood finder switchboard")
+    proxy = ModelProxy(settings, clock, llm_transport)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        yield
+        await proxy.close()
+
+    app = FastAPI(title="Blood finder switchboard", lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=settings.site_origins, allow_methods=["GET", "POST"], allow_headers=["*"])
 
     @app.get("/health")
@@ -110,6 +121,7 @@ def create_app(settings: Settings | None = None, clock: Callable[[], float] = ti
             delivering.cancel()
             room.leave(screen)
 
+    app.add_api_route("/v1/chat/completions", proxy.answer, methods=["POST"])
     return app
 
 

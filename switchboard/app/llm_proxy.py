@@ -1,0 +1,104 @@
+"""Pays for the AI. The key stays here; browsers only ever talk to this, and only up to a limit.
+
+The counts live in memory and restart with the server, so the real ceiling is the spending limit on the key itself.
+"""
+
+from collections import Counter
+from collections.abc import Callable
+import json
+import logging
+
+import httpx
+from fastapi import Request
+from fastapi.responses import PlainTextResponse, Response, StreamingResponse
+from starlette.background import BackgroundTask
+
+from .config import Settings
+
+log = logging.getLogger(__name__)
+HOUR, DAY = 3600, 24 * 3600
+ALLOWANCE = "Today's free allowance is used up. To keep going, add your own key in AI model settings."
+NO_ANSWER = "The AI service did not answer. Please try again."
+
+
+class Allowance:
+    """At most `limit` calls per caller in each stretch of `seconds`."""
+
+    def __init__(self, limit: int, seconds: int, clock: Callable[[], float]) -> None:
+        self._limit, self._seconds, self._clock = limit, seconds, clock
+        self._stretch, self._used = -1, Counter()
+
+    def _now(self) -> Counter:
+        stretch = int(self._clock() // self._seconds)
+        if stretch != self._stretch:
+            self._stretch, self._used = stretch, Counter()
+        return self._used
+
+    def left(self, caller: str) -> bool:
+        return self._now()[caller] < self._limit
+
+    def use(self, caller: str) -> None:
+        self._now()[caller] += 1
+
+
+class ModelProxy:
+    def __init__(self, settings: Settings, clock: Callable[[], float], transport: httpx.AsyncBaseTransport | None) -> None:
+        self._settings = settings
+        self._hourly = Allowance(settings.llm_calls_per_ip_hour, HOUR, clock)
+        self._daily = Allowance(settings.llm_daily_calls, DAY, clock)
+        self._http = httpx.AsyncClient(transport=transport, timeout=httpx.Timeout(60, connect=10))
+
+    async def close(self) -> None:
+        await self._http.aclose()
+
+    async def answer(self, request: Request) -> Response:
+        s = self._settings
+        if request.headers.get("origin") not in s.site_origins:
+            return PlainTextResponse("This address only serves our own sites.", 403)
+        if not (s.otari_api_key and s.llm_model):
+            return PlainTextResponse("The AI is not set up on this server yet.", 503)
+
+        raw = b""
+        async for chunk in request.stream():
+            raw += chunk
+            if len(raw) > s.llm_max_body_kb * 1024:
+                return PlainTextResponse("That message is too long.", 413)
+        try:
+            body = json.loads(raw)
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            return PlainTextResponse("That message could not be read.", 400)
+        if body.get("model") != s.llm_model:
+            return PlainTextResponse("Only this site's own AI model can be used here.", 400)
+
+        caller = request.headers.get("x-real-ip") or (request.client.host if request.client else "unknown")
+        if not (self._hourly.left(caller) and self._daily.left("everyone")):
+            return PlainTextResponse(ALLOWANCE, 429)
+        self._hourly.use(caller)
+        self._daily.use("everyone")
+        return await self._forward(self._within_limits(body))
+
+    def _within_limits(self, body: dict) -> dict:
+        most = self._settings.llm_max_tokens
+        asked = body.get("max_tokens", body.get("max_completion_tokens"))
+        kept = {k: v for k, v in body.items() if k not in ("n", "max_completion_tokens")}
+        return {**kept, "max_tokens": asked if type(asked) is int and 0 < asked <= most else most}
+
+    async def _forward(self, body: dict) -> Response:
+        # Built from scratch, so nothing the browser sent (keys, cookies) goes along.
+        outgoing = self._http.build_request(
+            "POST", f"{self._settings.otari_url}/chat/completions", json=body,
+            headers={"authorization": f"Bearer {self._settings.otari_api_key}", "accept-encoding": "identity"})
+        try:
+            reply = await self._http.send(outgoing, stream=True)
+        except httpx.HTTPError as e:
+            log.warning("AI service unreachable: %s", type(e).__name__)
+            return PlainTextResponse(NO_ANSWER, 502)
+        if reply.status_code != 200:
+            await reply.aclose()
+            log.warning("AI service refused with status %s", reply.status_code)
+            return PlainTextResponse(NO_ANSWER, 429 if reply.status_code == 429 else 502)
+        return StreamingResponse(reply.aiter_raw(), media_type=reply.headers.get("content-type"),
+                                 headers={"cache-control": "no-store", "x-accel-buffering": "no"},
+                                 background=BackgroundTask(reply.aclose))
