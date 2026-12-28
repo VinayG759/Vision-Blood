@@ -6,5 +6,13 @@
     "eastside": "http://localhost:8103",
     "riverside": "http://localhost:8104",
     "register": "http://localhost:8105"
+  },
+  "live": {
+    "switchboard": "https://switchboard-production-5d19450b.up.railway.app",
+    "lakeside": "https://vision-blood-lakeside.vercel.app",
+    "northgate": "https://vision-blood-northgate.vercel.app",
+    "eastside": "https://vision-blood-eastside.vercel.app",
+    "riverside": "https://vision-blood-riverside.vercel.app",
+    "register": "https://vision-blood-register.vercel.app"
   }
 }

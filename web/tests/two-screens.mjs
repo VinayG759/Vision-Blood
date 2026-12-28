@@ -1,10 +1,10 @@
 // The whole emergency on two screens: a hospital's laptop and a blood bank's phone, on the running sites
 // (npm run dev:all -- --fake). Takes a picture of both at every step.
-//   node tests/two-screens.mjs <folder>
+//   node tests/two-screens.mjs <folder> [the hospital's live address]
 import path from "node:path";
 import { chromium } from "playwright-core";
 
-const out = process.argv[2];
+const [out, site = "http://localhost:8101/"] = process.argv.slice(2);
 const browser = await chromium.launch({ channel: "chrome", args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"] });
 const said = [], times = {};
 const open = async (name, viewport, more = {}) => {
@@ -27,7 +27,7 @@ const press = (page, name) => page.getByRole("button", { name }).click();
 const title = (page, name) => page.getByRole("heading", { name }).waitFor();
 
 try {
-  await laptop.goto("http://localhost:8101/");
+  await laptop.goto(site);
   await press(laptop, "Connect a phone");
   await phone.goto(await laptop.getByRole("link", { name: "Open Eastside Blood Bank" }).getAttribute("href"));
   await shot("connect");
