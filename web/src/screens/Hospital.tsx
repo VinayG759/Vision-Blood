@@ -5,7 +5,7 @@ import { question, type Answer } from "../agents/reply";
 import type { City } from "../city/city";
 import { wakeSound } from "../city/sound";
 import { GROUPS, km, PLACES, type Group, type PlaceId } from "../data/places";
-import { openRequest, toldFor, useAlarm, type Alarm, type RoomLine } from "../room/alarm";
+import { CLOSED, openRequest, toldFor, useAlarm, type Alarm, type RoomLine } from "../room/alarm";
 import type { Step } from "../room/room";
 import { Connect, type ConnectProps } from "./Connect";
 import { Codes } from "./Codes";
@@ -17,7 +17,8 @@ type Stage =
   | { name: "ask" }
   | { name: "asking" }
   | { name: "here"; units: number }
-  | { name: "near"; place: PlaceId; units: number }
+  /** `units` is what it said it has. A reloaded page no longer knows. */
+  | { name: "near"; place: PlaceId; units?: number }
   | { name: "none" }
   | { name: "failed"; reason: string }
   | { name: "phones"; room: RoomLine }
@@ -38,18 +39,23 @@ export interface HospitalProps {
   newEngine: ConnectProps["newEngine"];
 }
 
-const MOST_UNITS = 6;
+const MOST_UNITS = 10; // as many as the server and the agents take
+interface Need { group: Group; units: number }
 /** From here on the call panel has the screen. */
 const IN_CALL: Step[] = ["calling", "talking", "confirmed", "on_the_way", "collecting", "received", "not_needed"];
 
 export function Hospital({ home, finder, openCity, say, addresses, openRoom, newEngine }: HospitalProps) {
   const me = PLACES[home];
-  const [group, setGroup] = useState<Group>("AB-");
-  const [units, setUnits] = useState(2);
+  const [form, setForm] = useState<Need>({ group: "AB-", units: 2 });
+  /** What was asked for. Nothing typed later can change it. */
+  const [need, setNeed] = useState<Need>(form);
   const [stage, setStage] = useState<Stage>({ name: "ask" });
+  const { group, units } = stage.name === "ask" ? form : need;
+  const setGroup = (to: Group) => setForm((was) => ({ ...was, group: to }));
+  const setUnits = (to: number) => setForm((was) => ({ ...was, units: to }));
   const [answers, setAnswers] = useState<Partial<Record<PlaceId, Answer>>>({});
   const [asked, setAsked] = useState<PlaceId[]>([]);
-  const [cancelling, setCancelling] = useState(false);
+  const [cancelling, setCancelling] = useState<"ask" | "yes" | null>(null);
   const [unanswered, setUnanswered] = useState<PlaceId[]>([]);
   const pressedAt = useRef<number>(undefined);
   const [foundAfter, setFoundAfter] = useState<number>();
@@ -68,11 +74,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
   }, [home, openCity]);
 
   useEffect(() => {
-    const fill = (e: Event) => {
-      const wanted = (e as CustomEvent<{ group: Group; units: number }>).detail;
-      setGroup(wanted.group);
-      setUnits(Math.min(MOST_UNITS, wanted.units));
-    };
+    const fill = (e: Event) => { const { group, units } = (e as CustomEvent<Need>).detail; setForm({ group, units }); };
     window.addEventListener("fill-request", fill);
     return () => window.removeEventListener("fill-request", fill);
   }, []);
@@ -80,23 +82,26 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
   const reachRoom = () => { openRoom().then(setRoom, () => setRoom(null)); };
   useEffect(reachRoom, [openRoom]);
 
-  // A reload in the middle of a request comes back to it.
+  // A room that ended is replaced at once. A reload in the middle of a request comes back to it.
   useEffect(() => room?.on((now) => {
+    if (now.link === "ended") return reachRoom();
     const mine = openRequest(now, home);
     if (!mine) return;
     setStage((was) => {
       if (was.name !== "ask") return was;
-      setGroup(mine.group);
-      setUnits(mine.units);
-      return { name: "near", place: mine.for_place, units: mine.units };
+      setNeed({ group: mine.group, units: mine.units });
+      return { name: "near", place: mine.for_place };
     });
   }), [room, home]);
 
   const place = stage.name === "near" ? stage.place : undefined;
+  const searched = stage.name === "near" && stage.units !== undefined;
   const elsewhere = Object.values(answers).some((a) => a.status === "has" && a.place !== place && a.place !== home && !unanswered.includes(a.place));
   const alarm = useAlarm(room, home, place, group, units, elsewhere, (silent) => {
+    if (cancelling === "yes") return;
+    if (!searched) return find(need); // who else has it was lost with the reload
     setUnanswered((all) => [...all, silent]);
-    finder.next(silent);
+    if (finder.next(silent)?.state === "waiting") setStage({ name: "asking" });
   });
   const { request } = alarm, step = request?.state;
   const inCall = request && IN_CALL.includes(request.state);
@@ -111,7 +116,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
     const was = before.current;
     before.current = step;
     if (!request) return;
-    if (step === "alarm_on" && was === "calling" && stage.name === "near") city.current?.highlight(stage.place, stage.units); // they hung up before we answered
+    if (step === "alarm_on" && was === "calling" && stage.name === "near") city.current?.highlight(stage.place, stage.units ?? units); // they hung up before we answered
     if (step === "calling") city.current?.ring(request.to);
     if (step === "talking") city.current?.talk(request.to);
     if (step === "on_the_way") city.current?.ride(request.for_place, home);
@@ -119,12 +124,20 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
     if (step === "cancelled") startOver();
   }, [step]);
 
+  // A cancelled request is over only when the server knows, so the other side is never left ringing.
+  useEffect(() => {
+    if (cancelling !== "yes") return;
+    if (!request || CLOSED.includes(request.state)) startOver();
+    else if (alarm.live) room!.send(request.id, "cancel");
+  }, [cancelling, step, alarm.live]);
+
   const others = (Object.keys(PLACES) as PlaceId[]).filter((id) => id !== home && id !== "register").sort((a, b) => km(home, a) - km(home, b));
   const sites = Object.entries(addresses) as [PlaceId, string][];
   const hospitals = sites.filter(([id]) => PLACES[id]?.kind === "hospital");
 
-  function find() {
+  function find(wanted: Need) {
     wakeSound();
+    setNeed(wanted);
     if (room === null) reachRoom();
     setAnswers({});
     setAsked([]);
@@ -133,8 +146,8 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
     setFoundAfter(undefined);
     setStage({ name: "asking" });
     city.current?.reset();
-    city.current?.need(minus(group) as Group, units, GROUPS.indexOf(group));
-    void finder.search(group, units, (e) => {
+    city.current?.need(minus(wanted.group) as Group, wanted.units, GROUPS.indexOf(wanted.group));
+    void finder.search(wanted.group, wanted.units, (e) => {
       if (e.type === "asked") {
         setAsked((all) => [...all, e.place]);
         city.current?.ask(e.place);
@@ -162,17 +175,13 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
     });
   }
 
-  function cancel() {
-    if (request) room!.send(request.id, "cancel");
-    startOver();
-  }
   function startOver() {
     finder.cancel();
-    setCancelling(false);
+    setCancelling(null);
     setStage({ name: "ask" });
     city.current?.reset();
   }
-  const again = () => { finder.cancel(); find(); };
+  const again = () => { finder.cancel(); find(need); };
 
   const wanted = `${count(units)} of ${minus(group)}`;
   const cards = <Cards places={[home, ...others]} home={home} answers={answers} asked={asked} best={stage.name === "near" ? stage.place : undefined} over={stage.name === "here"} />;
@@ -192,12 +201,15 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
           <button className="chip" aria-label="Connect your own site" onClick={() => setStage({ name: "connect" })}><Globe size={19} aria-hidden="true" /><span>Connect your site</span></button>
           <button className="chip" aria-label="Your own AI key" onClick={() => setStage({ name: "keys" })}><KeyRound size={19} aria-hidden="true" /><span>AI key</span></button>
         </nav>}
-        {(stage.name === "asking" || stage.name === "near") && !cancelling && !inCall && <button className="chip" onClick={() => setCancelling(true)}><X size={19} aria-hidden="true" />Cancel request</button>}
+        {(stage.name === "asking" || stage.name === "near") && !cancelling && !inCall && <button className="chip" onClick={() => setCancelling("ask")}><X size={19} aria-hidden="true" />Cancel request</button>}
       </header>
 
-      {cancelling ? (
+      {cancelling === "yes" && request ? (
+        <Band tone="plain" title={<Words>{alarm.live ? "Cancelling…" : `${PLACES[request.for_place].short} does not know yet`}</Words>} sub="Connection lost. We tell them as soon as it is back. If you can, call them now."
+          actions={<Call place={toldFor(request.for_place)} />} />
+      ) : cancelling ? (
         <Band tone="plain" title={<Words>Cancel this request?</Words>} sub={request && alarm.told === "unreachable" ? `We cannot reach ${PLACES[request.for_place].short} to tell them. Call ${PLACES[request.to].phone}.` : "The search stops and the screen starts again."}
-          actions={<><button className="main" onClick={() => setCancelling(false)}>Keep looking</button><button className="quiet" onClick={cancel}><X size={21} aria-hidden="true" />Yes, cancel it</button></>} />
+          actions={<><button className="main" onClick={() => setCancelling(null)}>Keep looking</button><button className="quiet" onClick={() => setCancelling("yes")}><X size={21} aria-hidden="true" />Yes, cancel it</button></>} />
       ) : stage.name === "ask" ? (
         <Band tone="plain" title={<Words>Which blood do you need?</Words>}
           middle={<>
@@ -215,7 +227,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
             <Asks sites={sites.filter(([id]) => id in PLACES && id !== home)} text={question(group, units)} />
           </>}
           actions={<>
-            <button className="main" onClick={find}>Find blood now</button>
+            <button className="main" onClick={() => find(form)}>Find blood now</button>
             <TypeIt say={say} label="Or type it" example="We need 2 units of AB negative" />
           </>} />
       ) : stage.name === "asking" ? (
@@ -234,11 +246,11 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
       ) : stage.name === "near" && request && inCall ? (
         <HospitalCall key={request.id} request={request} room={room!} have={stage.units} foundAfter={foundAfter} onDone={startOver} />
       ) : stage.name === "near" ? (
-        <Band tone="good" key={stage.place} title={<Words>{`${PLACES[stage.place].short} is the nearest`}</Words>} line={`${count(stage.units)} of ${minus(group)}, ${km(home, stage.place)} km away`}
-          sub={<><span role="status">{told(alarm.told, stage.place, unanswered.at(-1))}</span><Call place={stage.place} /></>}
+        <Band tone="good" key={stage.place} title={<Words>{`${PLACES[stage.place].short} is the nearest`}</Words>} line={`${stage.units === undefined ? `You asked for ${wanted}` : `${count(stage.units)} of ${minus(group)}`}, ${km(home, stage.place)} km away`}
+          sub={<><span role="status">{told(alarm.told, stage.place, searched, unanswered.at(-1))}</span><Call place={stage.place} /></>}
           middle={alarm.told === "nobody" && room ? <Codes sites={sites.filter(([id]) => id === toldFor(stage.place))} room={room} /> : cards} />
       ) : stage.name === "none" ? (
-        <Band tone="act" title={<><Words>{`Nobody has ${count(units)} of`}</Words><Flaps group={group} /></>} sub="Everyone was asked. Start calling, nearest first."
+        <Band tone="act" title={<><Words>{`Nobody ${others.every((id) => answers[id]?.status === "no") ? "has" : "confirmed"} ${count(units)} of`}</Words><Flaps group={group} /></>} sub="Everyone was asked. Start calling, nearest first."
           actions={<><button className="main" onClick={again}><RotateCcw size={21} aria-hidden="true" />Ask again</button><button className="quiet" onClick={startOver}>Change the request</button></>} below={phones} />
       ) : (
         <Band tone="act" title={<Words>The agents are not answering</Words>} sub={<>Do not wait for {wanted}. Start calling, nearest first. <small>{stage.reason}</small>{OUT_OF_CREDIT.test(stage.reason) && <button className="link" onClick={() => setStage({ name: "keys", reason: "Today’s free allowance is used up" })}>Use your own AI key</button>}</>}
@@ -250,12 +262,12 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
 
 const OUT_OF_CREDIT = /free allowance/;
 
-function told(how: Alarm["told"], place: PlaceId, noAnswerFrom?: PlaceId): string {
+function told(how: Alarm["told"], place: PlaceId, searched: boolean, movedOnFrom?: PlaceId): string {
   const { short } = PLACES[place], register = place === "hilltop";
-  if (how === "telling") return noAnswerFrom ? `No answer from ${PLACES[noAnswerFrom].short}. Asking ${short}.` : `Telling ${register ? "the register" : short}’s staff…`;
+  if (how === "telling") return movedOnFrom ? `Moved on from ${PLACES[movedOnFrom].short}. Asking ${short}.` : `Telling ${register ? "the register" : short}’s staff…`;
   if (how === "ringing") return `${short} has it. ${register ? "The register will" : "They’ll"} call you in a minute.`;
   if (how === "nobody") return `${short} has it, but no one is at ${register ? "the register’s" : "their"} screen.`;
-  if (how === "late") return `${short} has not called yet. Nobody else has it, so call them.`;
+  if (how === "late") return `${short} has not called yet. ${searched ? "Nobody else said they have it, so call them." : "Call them now."}`;
   return `Connection lost. Call ${short} now.`;
 }
 

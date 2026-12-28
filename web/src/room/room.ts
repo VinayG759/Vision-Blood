@@ -1,7 +1,7 @@
 import type { Group, PlaceId } from "../data/places";
 
 export type Step = "sent" | "alarm_on" | "calling" | "talking" | "confirmed" | "on_the_way" | "collecting" | "received" | "moved_on" | "cancelled" | "not_needed";
-export type StepEvent = "alarm_on" | "call" | "answer" | "hang_up" | "on_the_way" | "collect" | "not_needed" | "received" | "move_on" | "cancel";
+export type StepEvent = "alarm_on" | "call" | "answer" | "hang_up" | "on_the_way" | "collect" | "not_needed" | "received" | "move_on" | "stop_alarm" | "cancel";
 
 export interface BloodRequest {
   id: string;

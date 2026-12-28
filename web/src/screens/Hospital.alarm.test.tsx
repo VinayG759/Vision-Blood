@@ -110,10 +110,12 @@ test("45 seconds without a call moves to the next nearest, and says so", async (
   expect(room.sent).toEqual([]);
   await act(async () => { vi.advanceTimersByTime(1_100); });
   expect(room.sent).toEqual(["r1 move_on"]);
+  expect(finder.next).not.toHaveBeenCalled(); // not before the server says Eastside was told to stand down
+  room.step("r1", "moved_on");
   expect(finder.next).toHaveBeenCalledExactlyOnceWith("eastside");
   await found("riverside", 2, 5);
   expect(room.asked[1]).toEqual(["riverside", "riverside", "AB-", 2]);
-  expect(screen.getByText("No answer from Eastside. Asking Riverside.")).toBeTruthy();
+  expect(screen.getByText("Moved on from Eastside. Asking Riverside.")).toBeTruthy();
 });
 
 test("the last place that has it is never told to stand down", async () => {
@@ -124,7 +126,7 @@ test("the last place that has it is never told to stand down", async () => {
   room.step("r1", "alarm_on");
   await act(async () => { vi.advanceTimersByTime(60_000); });
   expect(room.sent).toEqual([]);
-  expect(screen.getByText("Eastside has not called yet. Nobody else has it, so call them.")).toBeTruthy();
+  expect(screen.getByText("Eastside has not called yet. Nobody else said they have it, so call them.")).toBeTruthy();
 });
 
 test("a call stops the clock, and the city follows it to the end", async () => {
@@ -165,6 +167,7 @@ test("cancelling tells the other side to stand down", async () => {
   press("Cancel request");
   press("Yes, cancel it");
   expect(room.sent).toEqual(["r1 cancel"]);
+  room.step("r1", "cancelled");
   expect(screen.getByRole("heading", { name: "Which blood do you need?" })).toBeTruthy();
 });
 
@@ -205,5 +208,111 @@ test("phones can be connected before anything happens", async () => {
   expect(screen.getAllByRole("link", { name: /^Open/ }).map((a) => a.getAttribute("href"))).toEqual(
     ["n", "e", "r", "reg"].map((s) => `https://${s}.test/?desk&room=abcd1234&visit=v1`));
   press("Back");
+  expect(screen.getByRole("button", { name: "Find blood now" })).toBeTruthy();
+});
+
+const typed = (group: string, units: number) => act(() => { window.dispatchEvent(new CustomEvent("fill-request", { detail: { group, units } })); });
+
+test("a typed request that arrives after the press never changes what is being asked for", async () => {
+  await show();
+  press("Find blood now");
+  typed("O-", 4);
+  has("eastside", 3);
+  await found("eastside", 3, 4);
+  expect(room.asked).toEqual([["eastside", "eastside", "AB-", 2]]);
+  expect(screen.getByText("3 units of AB−, 4 km away")).toBeTruthy();
+});
+
+test("a typed number is never lowered in silence", async () => {
+  await show();
+  typed("O+", 9);
+  expect(document.querySelector("output")!.textContent).toBe("9");
+});
+
+test("with the connection lost nobody else is asked, until the first place can be told to stand down", async () => {
+  await eastside();
+  room.step("r1", "alarm_on");
+  const send = room.send.bind(room);
+  room.send = (id, event) => room.now.link === "live" && send(id, event);
+  room.tell({ link: "lost" });
+  await act(async () => { vi.advanceTimersByTime(50_000); });
+  expect([room.sent, finder.next.mock.calls]).toEqual([[], []]);
+  room.tell({ link: "live" });
+  expect(room.sent).toEqual(["r1 move_on"]);
+});
+
+test("a call that comes just as the 45 seconds end can still be answered", async () => {
+  await eastside();
+  room.step("r1", "alarm_on");
+  await act(async () => { vi.advanceTimersByTime(45_100); });
+  room.step("r1", "calling"); // the server heard the call first, and refused to move on
+  expect(screen.getByRole("button", { name: "Answer" })).toBeTruthy();
+  expect(finder.next).not.toHaveBeenCalled();
+});
+
+test("eight seconds of silence before the alarm do not count as the alarm's 45", async () => {
+  await eastside();
+  await act(async () => { vi.advanceTimersByTime(8_100); });
+  room.step("r1", "alarm_on");
+  await act(async () => { vi.advanceTimersByTime(40_000); });
+  expect(room.sent).toEqual([]);
+});
+
+const ringing = (): BloodRequest => ({ id: "r9", from: "lakeside", to: "eastside", for_place: "eastside", group: "O-", units: 1, state: "alarm_on", times: { sent: 1 } });
+
+test("after a reload it says only what it still knows", async () => {
+  room.now.requests = [ringing()];
+  await show();
+  expect(screen.getByText("You asked for 1 unit of O−, 4 km away")).toBeTruthy();
+  await act(async () => { vi.advanceTimersByTime(50_000); });
+  expect(screen.getByText("Eastside has not called yet. Call them now.")).toBeTruthy();
+  room.step("r9", "calling");
+  expect(screen.getByText("You asked for 1 unit of O−, 4 km away.")).toBeTruthy();
+});
+
+test("after a reload, a place that stops its alarm starts the search again for the same blood", async () => {
+  room.now.requests = [ringing()];
+  await show();
+  room.step("r9", "moved_on");
+  expect(finder.search.mock.calls.map((c: unknown[]) => c.slice(0, 2))).toEqual([["O-", 1]]);
+});
+
+test("a room that ended is replaced by a new one at once, and the place is told there", async () => {
+  const fresh = new FakeRoom(), openRoom = vi.fn().mockResolvedValueOnce(room).mockResolvedValue(fresh);
+  await show(openRoom);
+  await act(async () => { room.tell({ link: "ended" }); });
+  expect(openRoom).toHaveBeenCalledTimes(2);
+  press("Find blood now");
+  await found("eastside", 3, 4);
+  expect(fresh.asked).toEqual([["eastside", "eastside", "AB-", 2]]);
+});
+
+test("blood that never comes: call them, or stop it after a second question", async () => {
+  await eastside();
+  room.step("r1", "on_the_way");
+  expect(screen.getByRole("link", { name: "Call 000 555 0187" })).toBeTruthy();
+  press("It is not coming");
+  expect(room.sent).toEqual([]);
+  press("Keep waiting");
+  expect(screen.getByRole("button", { name: "We received it" })).toBeTruthy();
+  press("It is not coming");
+  press("Stop this delivery");
+  expect(room.sent).toEqual(["r1 cancel"]);
+  room.step("r1", "cancelled");
+  expect(screen.getByRole("button", { name: "Find blood now" })).toBeTruthy();
+});
+
+test("cancelling without a connection is finished when it is back", async () => {
+  await eastside();
+  room.step("r1", "alarm_on");
+  const send = room.send.bind(room);
+  room.send = (id, event) => room.now.link === "live" && send(id, event);
+  room.tell({ link: "lost" });
+  press("Cancel request");
+  press("Yes, cancel it");
+  expect(screen.getByRole("heading", { name: "Eastside does not know yet" })).toBeTruthy();
+  room.tell({ link: "live" });
+  expect(room.sent).toEqual(["r1 cancel"]);
+  room.step("r1", "cancelled");
   expect(screen.getByRole("button", { name: "Find blood now" })).toBeTruthy();
 });

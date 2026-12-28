@@ -29,7 +29,7 @@ Every place, name, phone number and stock count is made up. This is a demonstrat
 
 ## How it works
 
-1. **One press, two agents.** The hospital's `blood_finder` asks four other websites the same question. At the same time its `storage_agent` checks the hospital's own database. If the blood is already there, nobody else is told.
+1. **One press, two agents.** The hospital's `blood_finder` asks four other websites the same question. At the same time its `storage_agent` checks the hospital's own database. If the blood is already there, nobody else is alarmed.
 2. **Each site answers for itself.** Every site has its own agent, its own web address and its own PostgreSQL database.
 3. **Plain code picks the place, not AI:** the nearest one whose stock is enough and less than a day old. AI never ranks patients or decides which blood is safe.
 4. **People agree by voice.** The nearest place's screen rings, its agent writes one line for the staff, and they call. The hospital answers in the browser. If nobody calls in 45 seconds and another place has the blood, that one is told next.
@@ -55,7 +55,7 @@ Every place, name, phone number and stock count is made up. This is a demonstrat
 - The hospital's page shows the four sites and the exact question before anything is sent.
 - Messages go to the AI service through our server, so its key never reaches a browser. With your own key they go straight from your browser to the service you chose, and the key stays in that browser. You can delete it on the same page.
 - No patient name or detail is asked for.
-- A voice call goes directly between the two browsers. Our server only connects them.
+- A voice call goes directly between the two browsers, or through a relay when their networks need one. Our server only connects them.
 
 ## Run it on your computer
 

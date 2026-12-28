@@ -1,4 +1,4 @@
-import { BellRing, Bike, Bot, Check, CircleCheck, Hourglass, MicOff, Package, Phone, PhoneCall, PhoneMissed, PhoneOff, Pointer, WifiOff, type LucideIcon } from "lucide-react";
+import { BellRing, Bike, Bot, Check, CircleCheck, CircleHelp, Hourglass, MicOff, Package, Phone, PhoneCall, PhoneMissed, PhoneOff, Pointer, WifiOff, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { wakeSound } from "../city/sound";
 import { km, PLACES } from "../data/places";
@@ -12,8 +12,8 @@ export interface HospitalCallProps {
   /** This hospital's request. Its progress is read from the room. */
   request: BloodRequest;
   room: Pick<Room, "on" | "send" | "signal" | "onSignal" | "ice">;
-  /** Units the place said it has. */
-  have: number;
+  /** Units the place said it has. Not known after a reload. */
+  have?: number;
   /** How long the search took, in milliseconds. Not known after a reload. */
   foundAfter?: number;
   /** Each new step, so the city can follow. */
@@ -30,6 +30,7 @@ export function HospitalCall({ request, room, have, foundAfter, onStep, onDone }
   useEffect(() => room.on(setNow), [room]);
   const r = now.requests.find((one) => one.id === request.id) ?? request;
   const lost = now.link !== "live";
+  const [stopping, setStopping] = useState(false);
 
   useEffect(() => onStep?.(r.state), [r.state]);
 
@@ -43,14 +44,20 @@ export function HospitalCall({ request, room, have, foundAfter, onStep, onDone }
   const send = (event: StepEvent) => () => { wakeSound(); room.send(r.id, event); };
   const callThem = (look: "main" | "quiet") => <a className={look} href={dial(phone)}><Phone aria-hidden="true" />Call {phone}</a>;
   const gotIt = <button className="main" disabled={lost} onClick={send("received")}><Check aria-hidden="true" />We received it</button>;
+  const offer = have === undefined ? `You asked for ${what}` : `${r.to === "register" ? "Hilltop has" : "They have"} ${count(have)} of ${minus(r.group)}`;
+  const never = <button className="quiet" onClick={() => setStopping(true)}>It is not coming</button>;
   const waiting = lost && <p role="status">Connection lost. Trying again by itself.</p>;
 
   if (lost && (r.state === "calling" || r.state === "confirmed" || (r.state === "talking" && voice?.now.voice !== "live")))
-    return <Panel tone="act" pict={<Pict of={WifiOff} />} title={<Words>Connection lost</Words>} line={`Call ${inLine} now.`} sub={`${holder.short} has ${count(have)}, ${far} km away. We keep trying to reconnect.`} actions={callThem("main")} />;
+    return <Panel tone="act" pict={<Pict of={WifiOff} />} title={<Words>Connection lost</Words>} line={`Call ${inLine} now.`} sub={`${offer}, ${far} km away. We keep trying to reconnect.`} actions={callThem("main")} />;
+
+  if (stopping && (r.state === "on_the_way" || r.state === "collecting"))
+    return <Panel key="stopping" pict={<Pict of={CircleHelp} size={104} />} title={<Words>Is it not coming?</Words>} sub={`${caller} will be told that you no longer expect it. After that you can search again.`} middle={waiting}
+      actions={<><button className="main" onClick={() => setStopping(false)}>Keep waiting</button><button className="quiet" disabled={lost} onClick={send("cancel")}>Stop this delivery</button></>} />;
 
   switch (r.state) {
     case "calling":
-      return <Panel key="calling" tone="act" pict={<Orb />} title={<Words>{`${caller} is calling`}</Words>} sub={`${r.to === "register" ? "Hilltop has" : "They have"} ${count(have)} of ${minus(r.group)}, ${far} km away.`}
+      return <Panel key="calling" tone="act" pict={<Orb />} title={<Words>{`${caller} is calling`}</Words>} sub={`${offer}, ${far} km away.`}
         actions={<button className="main answer" onClick={send("answer")}><Phone aria-hidden="true" />Answer</button>} />;
 
     case "talking": {
@@ -75,11 +82,11 @@ export function HospitalCall({ request, room, have, foundAfter, onStep, onDone }
         actions={<>{callThem("main")}<button className="quiet" onClick={send("cancel")}>We no longer need it</button></>} />;
 
     case "on_the_way":
-      return <Panel key="ride" tone="good" pict={<Pict of={Bike} size={150} />} title={<><Flaps group={r.group} /> <Words after={0.4}>is on the way</Words></>} sub={`${count(r.units)} from ${holder.name}, ${far} km away. Agreed on the call.`} middle={waiting} actions={gotIt} />;
+      return <Panel key="ride" tone="good" pict={<Pict of={Bike} size={150} />} title={<><Flaps group={r.group} /> <Words after={0.4}>is on the way</Words></>} sub={`${count(r.units)} from ${holder.name}, ${far} km away. Agreed on the call.`} middle={waiting} actions={<>{gotIt}{callThem("quiet")}{never}</>} />;
 
     case "collecting":
       return <Panel key="collect" tone="good" pict={<Pict of={Package} size={150} />} title={<Words>Go and collect it</Words>} line={`${what} at ${holder.short}, ${far} km`} sub="Agreed on the call." middle={waiting}
-        actions={<>{gotIt}{callThem("quiet")}</>} />;
+        actions={<>{gotIt}{callThem("quiet")}{never}</>} />;
 
     case "received": {
       const moments = timeline(now.requests, r.id, foundAfter), rang = moments.find((m) => m.step === "alarm_on");

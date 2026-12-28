@@ -382,3 +382,20 @@ test("the register notices a new report by itself, and says so when its list can
     expect(screen.getByRole("status").textContent).toBe("The list cannot be read right now. These counts may be old.");
   } finally { vi.useRealTimers(); }
 });
+
+test("an alarm can be stopped once a call was not answered, not before", async () => {
+  await onShift(request("alarm_on"));
+  expect(screen.queryByRole("button", { name: "Stop the alarm" })).toBeNull();
+  await tell(live([request("alarm_on", { times: { alarm_on: 1, calling: 2 } })]));
+  await press("Stop the alarm");
+  expect(send).toHaveBeenLastCalledWith("a1", "stop_alarm");
+  await tell(live([request("moved_on", { times: { alarm_on: 1, calling: 2, moved_on: 3 } })]));
+  expect(title()).toBe("You can stand down");
+  expect(screen.getByText("Lakeside did not answer your call, so this request is closed.")).toBeTruthy();
+});
+
+test("with two hospitals waiting, each alarm can be stopped on its own", async () => {
+  await onShift(request("alarm_on", { times: { calling: 2 } }), request("alarm_on", { id: "b2", from: "northgate" }));
+  await press("Stop the alarm");
+  expect(send).toHaveBeenLastCalledWith("a1", "stop_alarm");
+});

@@ -4,8 +4,9 @@ import "@fontsource/barlow/700.css";
 import "@fontsource/barlow-condensed/700.css";
 import "./styles.css";
 import { createRoot } from "react-dom/client";
-import { askOwnAgent, newEngine, reportCount, type Count } from "./agents/engine";
+import { askOwnAgent, newEngine } from "./agents/engine";
 import { Finder } from "./agents/finder";
+import { reportCount, type Count } from "./agents/report";
 import type { City } from "./city/city";
 import { answersFor, PLACES, type Group, type PlaceId } from "./data/places";
 import { Room } from "./room/room";
@@ -62,6 +63,6 @@ async function openCity(host: HTMLElement): Promise<City> {
 
 createRoot(document.getElementById("root")!).render(
   staff
-    ? <Desk site={site} room={joined} readStock={readStock} report={(group) => reportCount(group, room?.visit)} readRegister={readRegister} say={say} openCity={openCity} />
+    ? <Desk site={site} room={joined} readStock={readStock} report={(group) => reportCount(group, say)} readRegister={readRegister} say={say} openCity={openCity} />
     : <Hospital home={site} finder={new Finder(engine, site, addresses)} openCity={openCity} say={say} addresses={addresses} openRoom={openRoom} newEngine={() => newEngine()} />,
 );

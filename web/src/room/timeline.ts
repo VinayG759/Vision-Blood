@@ -26,7 +26,7 @@ export function timeline(requests: BloodRequest[], id: string, foundAfter?: numb
       ["alarm_on", `${caller}’s alarm rang`],
       ["calling", `${caller} called you`],
       ["talking", "You answered"],
-      ["moved_on", `No call from ${caller === holder ? holder : "the register"}`],
+      ["moved_on", r.times.calling ? `${caller} stopped its alarm` : `No call from ${caller === holder ? holder : "the register"}`],
       ["on_the_way", "On the way"],
       ["collecting", "You went to collect it"],
       ["received", "Received"],

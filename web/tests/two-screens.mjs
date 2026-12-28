@@ -84,6 +84,32 @@ try {
   await title(laptop, "Riverside is the nearest");
   await laptop.getByText("no one is at their screen").waitFor();
   await shot("second");
+  // The other ways it can go: nobody answers the call, a typed request comes late, the blood never arrives.
+  await press(laptop, "Cancel request");
+  await press(laptop, "Yes, cancel it");
+  await press(phone, "Back to shift");
+  await laptop.getByRole("button", { name: "A−", exact: true }).click(); // Lakeside has only one of these itself
+  await press(laptop, "One more");
+  await press(laptop, "Find blood now");
+  await laptop.evaluate(() => window.dispatchEvent(new CustomEvent("fill-request", { detail: { group: "O-", units: 1 } })));
+  await title(phone, /needed now/);
+  await phone.getByText(/They need 2 units/).waitFor();
+  await press(phone, /^Call/);
+  await press(phone, "Hang up");
+  await phone.getByRole("button", { name: "Stop the alarm" }).waitFor();
+  await shot("not-answered");
+  await press(phone, /^Call/);
+  await press(laptop, "Answer");
+  await Promise.all([laptop, phone].map((p) => p.getByRole("timer").waitFor()));
+  await press(phone, "Hang up");
+  await press(phone, "We are bringing it");
+  await press(laptop, "It is not coming");
+  await shot("not-coming");
+  await press(laptop, "Stop this delivery");
+  await title(phone, "You can stand down");
+  await press(phone, "Back to shift");
+  await phone.locator(".stock li", { hasText: /^A−\s*2$/ }).waitFor(); // both units are back
+  await laptop.getByRole("button", { name: "Find blood now" }).waitFor();
   console.log(JSON.stringify({ ok: true, times, said }));
 } catch (e) {
   await shot("STUCK");

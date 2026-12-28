@@ -1,4 +1,3 @@
-import type { Group, PlaceId } from "../data/places";
 import type { FinderEngine } from "./finder";
 import { savedKey } from "./key";
 import type { OutsideEngine } from "./outside";
@@ -35,23 +34,4 @@ export async function askOwnAgent(words: string, visit?: string): Promise<string
   const engine = await newEngine(visit);
   engine.onConsent = async () => "decline";
   return (await engine.runTurn(words)).text;
-}
-
-/** One line of the register: what a bank last told it, and how long ago. */
-export interface Count { place: PlaceId; group: Group; units: number; minutesAgo: number }
-
-const REPORT_WAIT = 20_000;
-
-/** This site's own agent tells the register the new count. Only the register's receipt counts as done, never the agent's words. */
-export async function reportCount(group: Group, visit?: string): Promise<Count> {
-  const over = new AbortController();
-  try {
-    return await new Promise<Count>((done, fail) => {
-      const missed = () => fail(new Error("The register did not get this count."));
-      addEventListener("count-reported", (e) => { const receipt = (e as CustomEvent<Count>).detail; if (receipt.group === group) done(receipt); }, { signal: over.signal });
-      const late = setTimeout(missed, REPORT_WAIT);
-      over.signal.addEventListener("abort", () => clearTimeout(late));
-      askOwnAgent(`REPORT: ${group}`, visit).then(missed, missed);
-    });
-  } finally { over.abort(); }
 }

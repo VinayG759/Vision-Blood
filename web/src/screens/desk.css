@@ -13,6 +13,8 @@
 .calls li { padding: 14px 16px 10px; border-radius: 6px; background: #fff; color: var(--ink); animation: animatedList 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.25) backwards; }
 .calls strong { font-size: 20px; }
 .calls button { width: 100%; min-height: 64px; display: flex; align-items: center; gap: 12px; border: 0; background: none; color: #a4150e; font: 700 min(42px, 10.4vw)/1 var(--big); white-space: nowrap; }
+.calls .quiet { min-height: 48px; color: var(--ink); font: inherit; font-weight: 700; }
+.calls .quiet svg { width: 21px; height: 21px; animation: none; }
 .calls svg { animation: bellToggle 1.6s infinite; }
 
 .stock { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }

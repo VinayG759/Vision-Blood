@@ -9,12 +9,14 @@ export interface Alarm {
   request?: BloodRequest;
   /** What is true about the other side's screen right now, for the words on ours. */
   told: "telling" | "ringing" | "nobody" | "late" | "unreachable";
+  /** The switchboard hears us now. */
+  live: boolean;
 }
 
 /** A screen that is open but does not ring in this time has nobody at it. */
 const RINGS_WITHIN = 8_000;
 const CALLS_WITHIN = 45_000;
-const CLOSED: Step[] = ["received", "moved_on", "cancelled", "not_needed"];
+export const CLOSED: Step[] = ["received", "moved_on", "cancelled", "not_needed"];
 
 /** Who is told for a place: Hilltop has no website, so the register passes it on. */
 export const toldFor = (place: PlaceId): PlaceId => (place === "hilltop" ? "register" : place);
@@ -23,15 +25,16 @@ export const openRequest = (now: RoomNow, from: PlaceId) => now.requests.find((r
 
 /**
  * Tells one place that its blood is needed and follows what happens there. `room` is undefined while it opens
- * and null when it could not. After 45 seconds of ringing without a call it moves on, but only if somebody else has it.
+ * and null when it could not. After 45 seconds of ringing without a call it asks to move on, but only if somebody else
+ * has it. `onMoveOn` is called once the server says this place was told to stand down, so two never ring for one need.
  */
 export function useAlarm(room: RoomLine | null | undefined, home: PlaceId, place: PlaceId | undefined, group: Group, units: number, elsewhere: boolean, onMoveOn: (place: PlaceId) => void): Alarm {
   const [now, setNow] = useState<RoomNow>();
   const [id, setId] = useState<string>();
   const [failed, setFailed] = useState(false);
-  const [waited, setWaited] = useState(false);
-  const latest = useRef({ elsewhere, onMoveOn });
-  latest.current = { elsewhere, onMoveOn };
+  const [waited, setWaited] = useState<Step>();
+  const moveOn = useRef(onMoveOn);
+  moveOn.current = onMoveOn;
 
   useEffect(() => room?.on(setNow), [room]);
 
@@ -51,17 +54,20 @@ export function useAlarm(room: RoomLine | null | undefined, home: PlaceId, place
   const request = now?.requests.find((r) => r.id === id);
   const step = place && (request?.state ?? "sent");
   useEffect(() => {
-    setWaited(false);
+    setWaited(undefined);
     if (step !== "sent" && step !== "alarm_on") return;
-    const timer = setTimeout(() => {
-      if (step === "sent" || !latest.current.elsewhere) return setWaited(true);
-      room!.send(id!, "move_on");
-      latest.current.onMoveOn(place!);
-    }, step === "sent" ? RINGS_WITHIN : CALLS_WITHIN);
+    const timer = setTimeout(() => setWaited(step), step === "sent" ? RINGS_WITHIN : CALLS_WITHIN);
     return () => clearTimeout(timer);
   }, [step, id, place]);
 
+  const silent = request?.state === "moved_on" ? request.for_place : undefined;
+  useEffect(() => { if (silent) moveOn.current(silent); }, [request?.id, silent]);
+
+  const live = now?.link === "live";
+  const late = step === "alarm_on" && waited === "alarm_on";
+  useEffect(() => { if (late && elsewhere && live) room!.send(id!, "move_on"); }, [late, elsewhere, live]);
+
   const lost = room === null || failed || now?.link === "lost" || now?.link === "ended";
-  const open = now?.link !== "live" || now.present.includes(toldFor(place ?? home));
-  return { request, told: lost ? "unreachable" : step === "alarm_on" ? (waited ? "late" : "ringing") : open && !waited ? "telling" : "nobody" };
+  const open = !live || now.present.includes(toldFor(place ?? home));
+  return { request, live, told: lost ? "unreachable" : step === "alarm_on" ? (late && !elsewhere ? "late" : "ringing") : open && !waited ? "telling" : "nobody" };
 }

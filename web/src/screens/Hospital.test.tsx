@@ -97,6 +97,7 @@ test("the nearest place is announced with its number", async () => {
 
 test("nobody has it: says so and lists every number, nearest first", async () => {
   await find();
+  for (const place of ["northgate", "riverside", "hilltop"] as const) tell(answer(place, "no"));
   tell(answer("eastside", "no", 1));
   tell({ type: "decided", decision: { state: "none" } });
   expect(screen.getByRole("heading").textContent).toContain("Nobody has 2 units of");
@@ -133,4 +134,12 @@ test("typed words go to this site's agent, which fills the form but does not pre
   act(() => void window.dispatchEvent(new CustomEvent("fill-request", { detail: { group: "B-", units: 1 } })));
   expect(screen.getByRole("button", { name: "B−", pressed: true })).toBeTruthy();
   expect(finder.search).not.toHaveBeenCalled();
+});
+
+test("nobody is said to have none when some did not say so", async () => {
+  await find();
+  tell(answer("eastside", "failed"));
+  for (const place of ["northgate", "riverside", "hilltop"] as const) tell(answer(place, "no"));
+  tell({ type: "decided", decision: { state: "none" } });
+  expect(screen.getByRole("heading").textContent).toContain("Nobody confirmed 2 units of");
 });

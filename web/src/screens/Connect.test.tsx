@@ -3,7 +3,6 @@ import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Checked, OutsideReply } from "../agents/outside";
-import publicSites from "../data/public-sites.json";
 import { Connect } from "./Connect";
 
 const user = userEvent.setup();
@@ -158,15 +157,6 @@ test("the help lists the steps and every common error, then comes back", async (
   expect(onSite).toHaveBeenLastCalledWith(null);
 });
 
-test("a public site can be picked, and is checked like any other", async () => {
-  await press("No site? Pick a public one");
-  expect(await title("Pick a public site")).toBeTruthy();
-  expect(publicSites.length).toBeGreaterThanOrEqual(4);
-  for (const { url, name, about } of publicSites) {
-    expect(new URL(url).protocol).toBe("https:");
-    expect(screen.getByRole("button", { name: `${name}${about}` })).toBeTruthy();
-  }
-  await user.click(screen.getByRole("button", { name: new RegExp(`^${publicSites[0]!.name.replace("?", "\\?")}`) }));
-  expect(check.mock.calls[0]![0]).toBe(publicSites[0]!.url);
-  expect(ask).not.toHaveBeenCalled();
+test("other people's sites are not offered: only a link the visitor gives", () => {
+  expect(screen.queryByRole("button", { name: /public/i })).toBeNull();
 });

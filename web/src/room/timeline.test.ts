@@ -41,3 +41,8 @@ test("a step that never happened is left out", () => {
 test("times read as a person says them", () => {
   expect([0, 400, 4_449, 59_940, 59_960, 72_000, 3_600_000, 4_500_000].map(lasted)).toEqual(["0 s", "0.4 s", "4.4 s", "59.9 s", "59.9 s", "1 min 12 s", "1 h", "1 h 15 min"]);
 });
+
+test("a place that called without an answer did call", () => {
+  const tried = request({ id: "b1", state: "moved_on", times: { sent: T - 9, alarm_on: T - 8, calling: T - 7, moved_on: T - 6 } });
+  expect(timeline([tried, request()], "a1").map((s) => s.words).slice(2, 4)).toEqual(["Eastside called you", "Eastside stopped its alarm"]);
+});

@@ -1,6 +1,6 @@
-import { BellRing, Bike, Bot, Check, CircleCheck, CircleHelp, Droplet, Hospital, Landmark, LoaderCircle, Package, RotateCcw, TriangleAlert, MicOff, Phone, PhoneOff, Unlink, WifiOff, X } from "lucide-react";
+import { BellOff, BellRing, Bike, Bot, Check, CircleCheck, CircleHelp, Droplet, Hospital, Landmark, LoaderCircle, Package, RotateCcw, TriangleAlert, MicOff, Phone, PhoneOff, Unlink, WifiOff, X } from "lucide-react";
 import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
-import type { Count } from "../agents/engine";
+import type { Count } from "../agents/report";
 import type { City } from "../city/city";
 import { beep, wakeSound } from "../city/sound";
 import { GROUPS, km, PLACES, type Group, type PlaceId } from "../data/places";
@@ -119,8 +119,8 @@ export function Desk({ site, room, readStock, report, readRegister, say, openCit
         <button className="quiet" onClick={send(call, "not_needed")}><X aria-hidden="true" />They no longer need it</button></>} />;
     }
     if (waiting.length > 1) return <Panel tone="act" title={<Words>{`${waiting.length} hospitals need blood`}</Words>} sub="In the order they asked. You choose who to call first."
-      middle={<ul className="calls">{waiting.map((r) => <Waiting key={r.id} request={r} readStock={readStock} onCall={send(r, "call")} />)}</ul>} />;
-    if (waiting[0]) return <Alarm key={waiting[0].id} request={waiting[0]} readStock={readStock} say={say} lines={lines.current} onCall={send(waiting[0], "call")} />;
+      middle={<ul className="calls">{waiting.map((r) => <Waiting key={r.id} request={r} readStock={readStock} onCall={send(r, "call")} onStop={send(r, "stop_alarm")} />)}</ul>} />;
+    if (waiting[0]) return <Alarm key={waiting[0].id} request={waiting[0]} readStock={readStock} say={say} lines={lines.current} onCall={send(waiting[0], "call")} onStop={send(waiting[0], "stop_alarm")} />;
     if (delivery) return <Delivery request={delivery} onTaken={send(delivery, "received")} />;
     if (ended) return <Ended key={ended.id} request={ended} all={now.requests} readStock={readStock} onRead={() => hear({ read: ended.id })}
       told={bank && <Told request={ended} report={report} receipts={receipts.current} />} />;
@@ -193,7 +193,7 @@ async function agentLine(say: Say, facts: string): Promise<string> {
 
 /* ---------- the screens ---------- */
 
-function Alarm({ request: r, readStock, say, lines, onCall }: { request: BloodRequest; readStock: ReadStock; say: Say; lines: Map<string, Promise<string>>; onCall: () => void }) {
+function Alarm({ request: r, readStock, say, lines, onCall, onStop }: { request: BloodRequest; readStock: ReadStock; say: Say; lines: Map<string, Promise<string>>; onCall: () => void; onStop: () => void }) {
   const stock = useStock(readStock, r.group);
   const [line, setLine] = useState("");
   const from = PLACES[r.from], holder = PLACES[r.for_place], forOther = r.to !== r.for_place;
@@ -215,15 +215,20 @@ function Alarm({ request: r, readStock, say, lines, onCall }: { request: BloodRe
     const has = stock === undefined ? "Hilltop has no website of its own." : stock === null ? "Hilltop has no website of its own, and its stock list cannot be read." : `Hilltop has ${stock}, but no website of its own.`;
     return <Panel tone="act" className="alarm" title={<Words>{`Call ${holder.short} now`}</Words>} sub={`${from.name} needs ${count(r.units)} of ${minus(r.group)}. ${has}`} middle={agent}
       actions={<><a className="main ringing" href={dial(holder.phone)}><Phone aria-hidden="true" />Call {holder.phone}</a>
-        <button className="quiet" onClick={onCall}>Then call {from.short}</button></>} />;
+        <button className="quiet" onClick={onCall}>Then call {from.short}</button><StopAlarm request={r} onStop={onStop} /></>} />;
   }
   const have = stock === undefined ? "" : stock === null ? " Your stock list cannot be read, so check the fridge." : ` You have ${stock}.`;
   return <Panel tone="act" className="alarm huge" title={<><Flaps group={r.group} /> <span><Words after={0.5}>needed now</Words></span></>}
     middle={<><p className="sub">{`${from.name}, ${far} km. They need ${count(r.units)}.${have}`}</p>{agent}</>}
-    actions={<button className="main ringing" onClick={onCall}><Phone aria-hidden="true" />Call {from.phone}</button>} />;
+    actions={<><button className="main ringing" onClick={onCall}><Phone aria-hidden="true" />Call {from.phone}</button><StopAlarm request={r} onStop={onStop} /></>} />;
 }
 
-function Waiting({ request: r, readStock, onCall }: { request: BloodRequest; readStock: ReadStock; onCall: () => void }) {
+/** A hospital that does not answer cannot stop our alarm, so after one call we may. */
+function StopAlarm({ request: r, onStop }: { request: BloodRequest; onStop: () => void }) {
+  return r.times.calling && <button className="quiet" onClick={onStop}><BellOff aria-hidden="true" />Stop the alarm</button>;
+}
+
+function Waiting({ request: r, readStock, onCall, onStop }: { request: BloodRequest; readStock: ReadStock; onCall: () => void; onStop: () => void }) {
   const stock = useStock(readStock, r.group);
   const from = PLACES[r.from];
   const have = stock === undefined ? "" : stock === null ? " Check the fridge: your stock list cannot be read." : r.to === r.for_place ? ` You have ${stock}.` : ` Hilltop has ${stock}.`;
@@ -232,6 +237,7 @@ function Waiting({ request: r, readStock, onCall }: { request: BloodRequest; rea
       <strong>{from.name}</strong>
       <p>{`${km(r.from, r.for_place)} km. Needs ${count(r.units)} of ${minus(r.group)}.${have}`}</p>
       <button onClick={onCall}><Phone size={34} strokeWidth={2.5} aria-hidden="true" />Call {from.phone}</button>
+      <StopAlarm request={r} onStop={onStop} />
     </li>
   );
 }
@@ -257,7 +263,7 @@ function Ended({ request: r, all, readStock, told, onRead }: { request: BloodReq
   if (r.state === "received") return <Panel tone="good" pict={<Check className="pict draw" size={172} strokeWidth={1.5} aria-hidden="true" />} title={<Words>{`${short} received it`}</Words>} sub={<Left request={r} readStock={readStock} />} middle={told} actions={back} />;
   const next = all.slice(all.findIndex((o) => o.id === r.id) + 1).find((o) => o.from === r.from && o.group === r.group);
   return <Panel pict={<Pict of={CircleCheck} />} title={<Words>You can stand down</Words>} actions={back}
-    sub={r.state === "cancelled" ? `${short} cancelled its request.` : `There was no answer here, so ${short} ${next ? `asked ${PLACES[next.for_place].short}` : "moved on"}.`} />;
+    sub={r.state === "cancelled" ? `${short} cancelled its request.` : r.times.calling ? `${short} did not answer your call, so this request is closed.` : `There was no answer here, so ${short} ${next ? `asked ${PLACES[next.for_place].short}` : "moved on"}.`} />;
 }
 
 function Left({ request: r, readStock }: { request: BloodRequest; readStock: ReadStock }) {

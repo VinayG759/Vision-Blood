@@ -1,7 +1,6 @@
-import { ArrowLeft, Building2, Check, CircleHelp, Globe, Link, ListChecks, LoaderCircle, MessagesSquare, RotateCcw, Send, X } from "lucide-react";
+import { ArrowLeft, Building2, Check, CircleHelp, Link, ListChecks, LoaderCircle, MessagesSquare, RotateCcw, Send, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { askSite, checkSite, MOST_LETTERS, STEPS, type OutsideEngine, type OutsideReply, type OutsideSite, type Problem } from "../agents/outside";
-import publicSites from "../data/public-sites.json";
 import "./connect.css";
 import { Band, count, Words } from "./parts";
 
@@ -19,7 +18,6 @@ export interface ConnectProps {
 
 type Stage =
   | { name: "link"; problem?: string }
-  | { name: "public" }
   | { name: "help" }
   | { name: "checking"; passed: number }
   | { name: "many"; sites: OutsideSite[] }
@@ -42,7 +40,7 @@ const TROUBLE = {
 } satisfies Partial<Record<Problem, { step: number; title: string; fix: string }>>;
 
 const WAY = [[Link, "Link", "Paste your site’s link"], [ListChecks, "Check", "Wait for the ticks, or fix what we name"], [MessagesSquare, "Question", "Read the question. Change it if you like"], [Send, "Ask", "Press Ask"], [Building2, "Reply", "Your building appears with its real reply"]] as const;
-const AT = { link: 0, public: 0, help: 0, checking: 1, many: 1, trouble: 1, ready: 2, asking: 3, reading: 4, answered: 4 };
+const AT = { link: 0, help: 0, checking: 1, many: 1, trouble: 1, ready: 2, asking: 3, reading: 4, answered: 4 };
 
 const ERRORS = [
   ["The link does not open", FULL_ADDRESS],
@@ -104,12 +102,6 @@ export function Connect({ newEngine, onSite, onBack, check = checkSite, ask = as
   const way = <Way at={AT[stage.name]} />;
 
   if (stage.name === "help") return <Help onDone={toLink} />;
-
-  if (stage.name === "public") return (
-    <Band tone="plain" title={<Words>Pick a public site</Words>} sub="Real websites with their own agents. We do not run them." below={way}
-      middle={<ul className="picks">{(publicSites as OutsideSite[]).map((s) => <li key={s.url}><button onClick={() => { setLink(s.url); void checkIt(s.url); }}><strong>{s.name}</strong><span>{s.about}</span></button></li>)}</ul>}
-      actions={another} />
-  );
 
   if (stage.name === "checking") return (
     <Band tone="plain" title={<Words>Checking your site…</Words>} sub={<Address of={link} />} middle={<Ticks passed={stage.passed} />} actions={another} below={way} />
@@ -179,7 +171,6 @@ export function Connect({ newEngine, onSite, onBack, check = checkSite, ask = as
           {stage.name === "link" && stage.problem && <p className="problem" role="alert">{stage.problem}</p>}
           <p className="links">
             <button type="button" onClick={() => setStage({ name: "help" })}><CircleHelp size={19} aria-hidden="true" />Steps and common errors</button>
-            {publicSites.length > 0 && <button type="button" onClick={() => setStage({ name: "public" })}><Globe size={19} aria-hidden="true" />No site? Pick a public one</button>}
           </p>
         </form>
       }
