@@ -20,7 +20,7 @@ from urllib.parse import urlsplit, urlunsplit
 import asyncpg
 
 ROOT = Path(__file__).parents[1]
-PLACES = list(json.loads((ROOT / "db" / "places.json").read_text(encoding="utf-8")))
+PLACES = [*json.loads((ROOT / "db" / "places.json").read_text(encoding="utf-8")), "register"]
 
 
 def variable(place: str) -> str:

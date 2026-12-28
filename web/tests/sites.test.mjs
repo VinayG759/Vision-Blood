@@ -63,6 +63,29 @@ describe.each(SITES)("%s", (site) => {
     expect(shared.map((a) => [a.name, a.effect, a.availability, a.callerOrigins])).toEqual([["check_stock", "read", "bridge", ["*"]]]);
   });
 
+  test("only a blood bank or the register can report a count, and only its own", async () => {
+    const { registerActions } = await import(`file://${path.join(out, site, "site-actions.js").replaceAll("\\", "/")}`);
+    const own = [], asked = [], heard = [];
+    vi.stubGlobal("document", { documentElement: { dataset: { kind: PLACES[site].kind } } });
+    vi.stubGlobal("window", { dispatchEvent: (e) => heard.push(e.detail) });
+    registerActions({ register: (a) => own.push(a) });
+    const action = own.find((a) => a.name === "report_count");
+    const tools = (await network(site)).tools.flatMap((a) => a.tools ?? []);
+    expect([Boolean(action), tools.includes("website_report_count")]).toEqual(HOSPITALS.includes(site) ? [false, false] : [true, true]);
+    if (action) {
+      const place = site === "register" ? "hilltop" : site, receipt = { place, group: "AB-", units: 1, minutesAgo: 0 };
+      vi.stubGlobal("fetch", async (url, how) => (asked.push([how.method, String(url)]), Response.json(receipt)));
+      expect(Object.keys(action.inputSchema.properties)).toEqual(["group"]); // the number is never the agent's to choose
+      expect(await action.execute({ group: "AB-" }, { slyData: { visit: "abc" } })).toEqual(receipt);
+      expect([asked, heard]).toEqual([[["POST", `http://localhost:8790/api/register/${place}?group=AB-&visit=abc`]], [receipt]]);
+      vi.stubGlobal("fetch", async () => new Response("", { status: 503 }));
+      await expect(action.execute({ group: "AB-" }, { slyData: { visit: "abc" } })).rejects.toThrow("did not get");
+      await expect(action.execute({ group: "AB-" }, { slyData: {} })).rejects.toThrow("hospital");
+      expect(heard).toHaveLength(1);
+    }
+    vi.unstubAllGlobals();
+  });
+
   test("visitors need no key: the site pays, through our own server", async () => {
     const { llm_router } = await read(site, "agent-manifest.json");
     expect(llm_router).toEqual({ base_url: "http://localhost:8790/v1", publisher_funded: true, mock: false, byok_router: "https://api.otari.ai/api/v1" });

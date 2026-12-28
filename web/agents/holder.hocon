@@ -30,11 +30,12 @@
 You are the stock desk of <<name>>. You tell other sites and visitors how many units of each blood group <<holds>> now.
 <<stock_answer>>
 When a message starts with "ALERT", call alert_agent once with the whole message, copied exactly, and repeat its answer. Call nothing else.
+When a message is "REPORT:" and a blood group, call website_report_count once with that group, then say in one short sentence whether the register has it. Call nothing else.
 For any other question about stock, call website_check_stock and answer in one short sentence with the units and how many hours ago they were updated.
 For anything else, say in one sentence that you can only tell how much blood is in stock.
 {rules}
 """,
-            "tools": ["website_check_stock", "alert_agent"]
+            "tools": ["website_check_stock", "website_report_count", "alert_agent"]
         },
         {
             "name": "alert_agent",

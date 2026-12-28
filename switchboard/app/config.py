@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 import os
 
-PLACES = ("lakeside", "northgate", "eastside", "riverside", "hilltop")
+PLACES = ("lakeside", "northgate", "eastside", "riverside", "hilltop", "register")
 
 
 @dataclass(frozen=True)

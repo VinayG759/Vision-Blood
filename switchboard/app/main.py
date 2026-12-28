@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, model_validator
 from .config import Settings
 from .ice import Ice
 from .llm_proxy import ModelProxy
+from .register import Register, RegisterDown
 from .requests import NotAllowed, Request
 from .rooms import Full, Room, Rooms, Screen
 from .stock import Stock, StockDown
@@ -21,6 +22,7 @@ from .stock import Stock, StockDown
 SITES = {"lakeside", "northgate", "eastside", "riverside", "register"}
 MAX_MESSAGE = 64 * 1024
 Place = Literal["lakeside", "northgate", "eastside", "riverside", "hilltop"]
+Bank = Literal["eastside", "riverside", "hilltop"]
 Group = Literal["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
 log = logging.getLogger(__name__)
 
@@ -69,16 +71,20 @@ def create_app(settings: Settings | None = None, clock: Callable[[], float] = ti
     rooms = Rooms(settings, clock)
     proxy = ModelProxy(settings, clock, llm_transport)
     stock = Stock(settings.database_urls)
+    register = Register(settings.database_urls.get("register"))
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
-        keeping = asyncio.create_task(stock.keep())
+        keeping = [asyncio.create_task(stock.keep()), asyncio.create_task(register.keep())]
         yield
-        keeping.cancel()
+        for task in keeping:
+            task.cancel()
         await stock.close()
+        await register.close()
         await proxy.close()
 
     app = FastAPI(title="Blood finder switchboard", lifespan=lifespan)
+    app.state.stock = stock
     app.add_middleware(CORSMiddleware, allow_origins=settings.site_origins, allow_methods=["GET", "POST"], allow_headers=["*"])
 
     async def save(visit: str, r: Request) -> None:
@@ -105,6 +111,21 @@ def create_app(settings: Settings | None = None, clock: Callable[[], float] = ti
             return await stock.read(place, group, visit)
         except StockDown:
             raise HTTPException(503, "The stock list cannot be read right now.")
+
+    @app.get("/api/register")
+    async def read_register(visit: str = Query("", max_length=32)) -> list[dict]:
+        try:
+            return await register.read(visit)
+        except RegisterDown:
+            raise HTTPException(503, "The register cannot be read right now.")
+
+    @app.post("/api/register/{place}")
+    async def report(place: Bank, group: Group, visit: str = Query(min_length=1, max_length=32)) -> dict:
+        """The count comes from the bank's own database, so a report cannot be mistyped or made up."""
+        try:
+            return await register.record(visit, place, group, (await stock.read(place, group, visit))["units"])
+        except (StockDown, RegisterDown):
+            raise HTTPException(503, "The register did not get this count.")
 
     @app.post("/api/rooms/{code}/requests")
     async def ask(code: str, body: Ask) -> dict:

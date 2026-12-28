@@ -1,5 +1,6 @@
-import { BellRing, Bike, Bot, Check, CircleCheck, CircleHelp, Droplet, Hospital, Landmark, Package, MicOff, Phone, PhoneOff, Unlink, WifiOff, X } from "lucide-react";
+import { BellRing, Bike, Bot, Check, CircleCheck, CircleHelp, Droplet, Hospital, Landmark, LoaderCircle, Package, RotateCcw, TriangleAlert, MicOff, Phone, PhoneOff, Unlink, WifiOff, X } from "lucide-react";
 import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
+import type { Count } from "../agents/engine";
 import type { City } from "../city/city";
 import { beep, wakeSound } from "../city/sound";
 import { GROUPS, km, PLACES, type Group, type PlaceId } from "../data/places";
@@ -10,6 +11,8 @@ import { count, Flaps, minus, TypeIt, Words } from "./parts";
 import "./desk.css";
 
 type ReadStock = (group: Group) => Promise<number>;
+type Report = (group: Group) => Promise<Count>;
+type ReadRegister = () => Promise<Count[]>;
 type Say = (words: string) => Promise<string>;
 
 export interface DeskProps {
@@ -17,6 +20,9 @@ export interface DeskProps {
   /** Null when the page was opened without a hospital's link: then no alarm can reach it. */
   room: Pick<Room, "on" | "send" | "signal" | "onSignal" | "ice"> | null;
   readStock: ReadStock;
+  /** The bank's agent tells the register the new count, and returns the register's receipt. */
+  report: Report;
+  readRegister: ReadRegister;
   /** Gives words to this site's own agent and returns what it said. */
   say: Say;
   /** The city above the band on a computer. Phones never load it. */
@@ -40,10 +46,11 @@ function hearing(was: Heard, heard: Hearing): Heard {
 
 const NOTHING: Heard = { now: { link: "connecting", requests: [], present: [] }, news: [] };
 
-export function Desk({ site, room, readStock, say, openCity }: DeskProps) {
+export function Desk({ site, room, readStock, report, readRegister, say, openCity }: DeskProps) {
   const [{ now, news }, hear] = useReducer(hearing, NOTHING);
   const [onShift, setOnShift] = useState(false);
   const lines = useRef(new Map<string, Promise<string>>());
+  const receipts = useRef(new Map<string, Promise<Count>>());
 
   useEffect(() => room?.on((next) => hear({ now: next })), [room]);
   useAwake(onShift);
@@ -71,7 +78,9 @@ export function Desk({ site, room, readStock, say, openCity }: DeskProps) {
     setOnShift(true);
   }
 
-  const ask = PLACES[site].kind !== "hospital" && <TypeIt say={say} label="Ask our agent" example="How much O+ do you have?" />;
+  const bank = PLACES[site].kind !== "hospital";
+  const register = site === "register" && <RegisterList readRegister={readRegister} />;
+  const ask = bank && <>{register}<TypeIt say={say} label="Ask our agent" example="How much O+ do you have?" /></>;
 
   function view(): ReactNode {
     if (!onShift) return <Panel pict={<Pict of={BellRing} shake />} title={<Words>Start your shift</Words>} sub="Turns on the alarm, vibration and microphone. Keep this page open."
@@ -113,8 +122,9 @@ export function Desk({ site, room, readStock, say, openCity }: DeskProps) {
       middle={<ul className="calls">{waiting.map((r) => <Waiting key={r.id} request={r} readStock={readStock} onCall={send(r, "call")} />)}</ul>} />;
     if (waiting[0]) return <Alarm key={waiting[0].id} request={waiting[0]} readStock={readStock} say={say} lines={lines.current} onCall={send(waiting[0], "call")} />;
     if (delivery) return <Delivery request={delivery} onTaken={send(delivery, "received")} />;
-    if (ended) return <Ended key={ended.id} request={ended} all={now.requests} readStock={readStock} onRead={() => hear({ read: ended.id })} />;
-    return <Panel title={<Words>You are on shift</Words>} sub="This page rings if a hospital needs blood." middle={<StockList readStock={readStock} />}
+    if (ended) return <Ended key={ended.id} request={ended} all={now.requests} readStock={readStock} onRead={() => hear({ read: ended.id })}
+      told={bank && <Told request={ended} report={report} receipts={receipts.current} />} />;
+    return <Panel title={<Words>You are on shift</Words>} sub="This page rings if a hospital needs blood." middle={register || <StockList readStock={readStock} />}
       actions={<button className="quiet" onClick={() => setOnShift(false)}>End shift</button>} />;
   }
 
@@ -241,10 +251,10 @@ function Delivery({ request: r, onTaken }: { request: BloodRequest; onTaken: () 
     middle={<div className="road" aria-hidden="true"><span><Droplet size={26} />{PLACES[r.for_place].short}</span><i /><Bike className="travel" size={42} strokeWidth={1.9} /><span><Hospital size={26} />{short}</span></div>} />;
 }
 
-function Ended({ request: r, all, readStock, onRead }: { request: BloodRequest; all: BloodRequest[]; readStock: ReadStock; onRead: () => void }) {
+function Ended({ request: r, all, readStock, told, onRead }: { request: BloodRequest; all: BloodRequest[]; readStock: ReadStock; told: ReactNode; onRead: () => void }) {
   const { short } = PLACES[r.from];
   const back = <button className="main" onClick={onRead}>Back to shift</button>;
-  if (r.state === "received") return <Panel tone="good" pict={<Check className="pict draw" size={172} strokeWidth={1.5} aria-hidden="true" />} title={<Words>{`${short} received it`}</Words>} sub={<Left request={r} readStock={readStock} />} actions={back} />;
+  if (r.state === "received") return <Panel tone="good" pict={<Check className="pict draw" size={172} strokeWidth={1.5} aria-hidden="true" />} title={<Words>{`${short} received it`}</Words>} sub={<Left request={r} readStock={readStock} />} middle={told} actions={back} />;
   const next = all.slice(all.findIndex((o) => o.id === r.id) + 1).find((o) => o.from === r.from && o.group === r.group);
   return <Panel pict={<Pict of={CircleCheck} />} title={<Words>You can stand down</Words>} actions={back}
     sub={r.state === "cancelled" ? `${short} cancelled its request.` : `There was no answer here, so ${short} ${next ? `asked ${PLACES[next.for_place].short}` : "moved on"}.`} />;
@@ -253,6 +263,60 @@ function Ended({ request: r, all, readStock, onRead }: { request: BloodRequest; 
 function Left({ request: r, readStock }: { request: BloodRequest; readStock: ReadStock }) {
   const left = useStock(readStock, r.group);
   return <>{`Thank you.${typeof left === "number" ? ` ${r.to === r.for_place ? "You have" : "Hilltop has"} ${count(left)} of ${minus(r.group)} left.` : ""}`}</>;
+}
+
+/** The bank's agent tells the register once per delivery. It says "has it" only with the register's receipt in hand. */
+function Told({ request: r, report, receipts }: { request: BloodRequest; report: Report; receipts: Map<string, Promise<Count>> }) {
+  const [state, setState] = useState<"telling" | "failed" | { count: Count; at: string }>("telling");
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    let gone = false;
+    const show = (next: typeof state) => { if (!gone) setState(next); };
+    if (!receipts.has(r.id)) receipts.set(r.id, report(r.group));
+    receipts.get(r.id)!.then(
+      (got) => show({ count: got, at: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) }),
+      () => { receipts.delete(r.id); show("failed"); });
+    return () => { gone = true; };
+  }, [tries]);
+
+  if (state === "telling") return <div className="told" role="status"><LoaderCircle className="spin" size={28} aria-hidden="true" /><p>Our agent is telling the National Blood Register…</p></div>;
+  if (state === "failed") return <div className="told" role="status"><TriangleAlert size={28} aria-hidden="true" /><p><strong>The register did not get this count</strong>It still shows the old one.</p>
+    <button onClick={() => { setState("telling"); setTries(tries + 1); }}><RotateCcw size={20} aria-hidden="true" />Tell it again</button></div>;
+  return <div className="told" role="status"><Landmark size={28} aria-hidden="true" /><p><strong>The register has it</strong><span>{`${minus(state.count.group)}: ${count(state.count.units)}, received at ${state.at}`}</span></p></div>;
+}
+
+const READ_AGAIN = 4000;
+const ago = (minutes: number) => minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : `${Math.floor(minutes / 60)} hour${minutes < 120 ? "" : "s"} ago`;
+
+/** What every bank last told the register. It reads the list again by itself, so a new report appears without a touch. */
+function RegisterList({ readRegister }: { readRegister: ReadRegister }) {
+  const [counts, setCounts] = useState<Count[]>([]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let next: ReturnType<typeof setTimeout>, gone = false;
+    const read = () => readRegister().then((list) => { if (!gone) { setCounts(list); setFailed(false); } }, () => { if (!gone) setFailed(true); })
+      .then(() => { if (!gone) next = setTimeout(read, READ_AGAIN); });
+    void read();
+    return () => { gone = true; clearTimeout(next); };
+  }, []);
+
+  const banks = [...new Set(counts.map((c) => c.place))];
+  return (
+    <div className="register">
+      {banks.length > 0 && <table>
+        <caption>What each blood bank last told this register</caption>
+        <thead><tr><td />{GROUPS.map((g) => <th key={g} scope="col">{minus(g)}</th>)}</tr></thead>
+        <tbody>{banks.map((place) => {
+          const row = counts.filter((c) => c.place === place), oldest = Math.max(...row.map((c) => c.minutesAgo));
+          return <tr key={place}><th scope="row">{PLACES[place].short}<small>{ago(oldest)}</small></th>{GROUPS.map((g) => {
+            const c = row.find((o) => o.group === g), newer = c && ago(c.minutesAgo) !== ago(oldest);
+            return <td key={g} className={newer ? "newer" : ""}>{c && <b key={c.units}>{c.units}</b>}{newer && <small>{ago(c.minutesAgo)}</small>}</td>;
+          })}</tr>;
+        })}</tbody>
+      </table>}
+      {failed && <p className="note" role="status">{`The list cannot be read right now.${banks.length ? " These counts may be old." : ""}`}</p>}
+    </div>
+  );
 }
 
 function StockList({ readStock }: { readStock: ReadStock }) {

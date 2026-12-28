@@ -45,6 +45,13 @@ test.each(["eastside", "northgate"])("%s's second agent writes the alarm for its
   expect(run.helpers.find(([tool]) => tool === helper)[1]).toContain("Lakeside Hospital needs 2 units of AB- and we have 3");
 }, 30_000);
 
+test("after a delivery a bank's own agent reports its count, and contacts no other site", async () => {
+  model.reported.length = 0;
+  const run = await say(sites.browser, "eastside", "REPORT: AB-", "all", "visit-9");
+  expect(run.asked).toEqual([]);
+  expect(model.reported.map((u) => u.pathname + u.search)).toEqual(["/api/register/eastside?group=AB-&visit=visit-9"]);
+}, 30_000);
+
 test("northgate finds Riverside, so any hospital can ask", async () => {
   const answers = read(await say(sites.browser, "northgate", `FIND: ${question("AB-", 2)}`), "AB-", 2);
   expect(decide("northgate", answers, [], [], false)).toMatchObject({ state: "found", place: "riverside" });

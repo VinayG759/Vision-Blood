@@ -5,12 +5,13 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import * as sound from "../city/sound";
 import type { Group, PlaceId } from "../data/places";
 import type { BloodRequest, RoomNow } from "../room/room";
-import { Desk } from "./Desk";
+import { Desk, type DeskProps } from "./Desk";
 
 vi.mock("../city/sound", () => ({ wakeSound: vi.fn(), beep: vi.fn(), ring: vi.fn((tones: () => void) => tones()), stopRinging: vi.fn() }));
 
 const user = userEvent.setup();
 const units: Record<string, number> = { "A+": 5, "A-": 2, "B+": 6, "B-": 1, "AB+": 4, "AB-": 3, "O+": 8, "O-": 0 };
+let report: ReturnType<typeof vi.fn>, readRegister: ReturnType<typeof vi.fn>;
 let hear: (now: RoomNow) => void, send: ReturnType<typeof vi.fn>, say: ReturnType<typeof vi.fn>, readStock: ReturnType<typeof vi.fn>, vibrate: ReturnType<typeof vi.fn>, wakeLock: ReturnType<typeof vi.fn>, release: ReturnType<typeof vi.fn>, microphone: ReturnType<typeof vi.fn>, stopTrack: ReturnType<typeof vi.fn>;
 const live = (requests: BloodRequest[] = []): RoomNow => ({ link: "live", requests, present: ["eastside"] });
 let now: RoomNow, signals: any[], signal: (data: unknown) => Promise<void>;
@@ -28,8 +29,11 @@ const painted = () => act(() => new Promise((done) => setTimeout(done, 60)));
 const title = () => screen.getByRole("heading").textContent!.trim();
 const press = (name: string | RegExp) => user.click(screen.getByRole("button", { name }));
 
+const listing = (told: { place: string; group: string; units: number; minutesAgo: number }[] = []) => ["eastside", "riverside", "hilltop"].flatMap((place) =>
+  Object.entries(units).map(([group, n]) => told.find((t) => t.place === place && t.group === group) ?? { place, group, units: n, minutesAgo: 360 }));
+
 function open(site: PlaceId = "eastside", theRoom: typeof room | null = room) {
-  render(<Desk site={site} room={theRoom as never} readStock={readStock as (g: Group) => Promise<number>} say={say as (w: string) => Promise<string>} />);
+  render(<Desk site={site} room={theRoom as never} readStock={readStock as (g: Group) => Promise<number>} report={report as DeskProps["report"]} readRegister={readRegister as DeskProps["readRegister"]} say={say as (w: string) => Promise<string>} />);
 }
 async function onShift(...requests: BloodRequest[]) {
   now = live(requests);
@@ -43,6 +47,8 @@ beforeEach(() => {
   signals = [];
   send = vi.fn(() => true);
   say = vi.fn(async () => "Lakeside needs 2 units of AB negative and we have 3. Please call them now.");
+  report = vi.fn(async (group: Group) => ({ place: "eastside", group, units: 1, minutesAgo: 0 }));
+  readRegister = vi.fn(async () => listing());
   readStock = vi.fn(async (group: Group) => units[group]!);
   vibrate = vi.fn();
   release = vi.fn(async () => {});
@@ -316,4 +322,63 @@ test("while the voice is connecting it says so", async () => {
   await onShift(request("talking"));
   expect(screen.getByText("Connecting the voice…")).toBeTruthy();
   expect(screen.queryByRole("timer")).toBeNull();
+});
+
+test("after a delivery the bank's agent tells the register, and the receipt is shown", async () => {
+  await onShift(request("on_the_way"));
+  readStock.mockResolvedValue(1);
+  let done!: (r: unknown) => void;
+  report.mockImplementation(() => new Promise((ok) => { done = ok; }));
+  expect(report).not.toHaveBeenCalled();
+  await tell(live([request("received")]));
+  expect(report).toHaveBeenCalledTimes(1);
+  expect(report).toHaveBeenCalledWith("AB-");
+  expect(screen.getByText("Our agent is telling the National Blood Register…")).toBeTruthy();
+  await act(async () => done({ place: "eastside", group: "AB-", units: 1, minutesAgo: 0 }));
+  expect(screen.getByText("The register has it")).toBeTruthy();
+  expect(screen.getByText(/^AB−: 1 unit, received at \d/)).toBeTruthy();
+  await tell(live([request("received")]));
+  expect(report).toHaveBeenCalledTimes(1);
+});
+
+test("a report that did not arrive is never shown as done, and can be sent again", async () => {
+  report.mockRejectedValueOnce(new Error("down"));
+  await onShift(request("on_the_way"));
+  await tell(live([request("received")]));
+  expect(await screen.findByText("The register did not get this count")).toBeTruthy();
+  expect(screen.queryByText("The register has it")).toBeNull();
+  await press("Tell it again");
+  expect(await screen.findByText("The register has it")).toBeTruthy();
+});
+
+test("a hospital that gives blood does not report to the register of blood banks", async () => {
+  await onShift(request("on_the_way", { from: "lakeside", to: "northgate", for_place: "northgate" }));
+  await tell(live([request("received", { from: "lakeside", to: "northgate", for_place: "northgate" })]));
+  expect(title()).toBe("Lakeside received it");
+  expect(report).not.toHaveBeenCalled();
+});
+
+test("the register shows every bank's count and when it was told", async () => {
+  readRegister.mockResolvedValue(listing([{ place: "eastside", group: "AB-", units: 1, minutesAgo: 0 }]));
+  open("register");
+  const row = await screen.findByRole("row", { name: /^Eastside/ });
+  expect(within(row).getAllByRole("cell").map((c) => c.textContent)).toEqual(["5", "2", "6", "1", "4", "1just now", "8", "0"]);
+  expect(within(row).getByRole("rowheader").textContent).toBe("Eastside6 hours ago");
+  expect(screen.getAllByRole("row")).toHaveLength(4);
+  expect(screen.getByLabelText("Ask our agent")).toBeTruthy();
+});
+
+test("the register notices a new report by itself, and says so when its list cannot be read", async () => {
+  vi.useFakeTimers();
+  try {
+    open("register");
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(screen.queryByText("just now")).toBeNull();
+    readRegister.mockResolvedValue(listing([{ place: "hilltop", group: "O+", units: 4, minutesAgo: 0 }]));
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    expect(screen.getByText("just now")).toBeTruthy();
+    readRegister.mockRejectedValue(new Error("down"));
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    expect(screen.getByRole("status").textContent).toBe("The list cannot be read right now. These counts may be old.");
+  } finally { vi.useRealTimers(); }
 });

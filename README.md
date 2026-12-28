@@ -33,6 +33,7 @@ Every place, name, phone number and stock count is made up. This is a demonstrat
 2. **Each site answers for itself.** Every site has its own agent, its own web address and its own PostgreSQL database.
 3. **Plain code picks the place, not AI:** the nearest one whose stock is enough and less than a day old. AI never ranks patients or decides which blood is safe.
 4. **People agree by voice.** The nearest place's screen rings, its agent writes one line for the staff, and they call. The hospital answers in the browser. If nobody calls in 45 seconds and another place has the blood, that one is told next.
+5. **The register is told.** After a delivery the blood bank's agent reports its new count to the register, and shows the receipt. The number is read from the bank's own database, so neither the AI nor a typed message can change it. The register's page shows each count and when it was reported.
 
 **Connect your own site** asks any website that follows the [open agentic web](https://github.com/cognizant-ai-labs/agentic-web) specification. It checks the site's files, sends the one question you see, and shows the reply word for word. An outside site is marked "not verified" and is never used in an emergency.
 

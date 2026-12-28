@@ -30,6 +30,7 @@ try {
   await laptop.goto(site);
   await press(laptop, "Connect a phone");
   await phone.goto(await laptop.getByRole("link", { name: "Open Eastside Blood Bank" }).getAttribute("href"));
+  const registerPage = await laptop.getByRole("link", { name: "Open National Blood Register" }).getAttribute("href");
   await shot("connect");
   await press(phone, "Start shift");
   await title(phone, "You are on shift");
@@ -54,8 +55,21 @@ try {
   await title(laptop, /is on the way/);
   await shot("on-the-way");
   await press(laptop, "We received it");
+  const received = Date.now();
   await phone.getByText("You have 1 unit of AB− left.").waitFor();
+  await phone.getByText("The register has it").waitFor({ timeout: 25_000 });
+  await phone.getByText(/^AB−: 1 unit, received at/).waitFor();
+  times.receivedToRegister = (Date.now() - received) / 1000;
   await shot("received");
+  for (const [who, viewport] of [["laptop", { width: 1366, height: 768 }], ["phone", { width: 390, height: 844 }]]) {
+    const register = await open(`register ${who}`, viewport);
+    await register.goto(registerPage);
+    await register.locator("td.newer", { hasText: "just now" }).or(register.locator("td.newer", { hasText: "min ago" })).waitFor();
+    times.registerRow = (await register.getByRole("row", { name: /^Eastside/ }).innerText()).replace(/\s+/g, " ");
+    await register.waitForTimeout(1500);
+    await register.screenshot({ path: path.join(out, `register-${who}.jpg`), type: "jpeg", quality: 75 });
+    await register.context().close();
+  }
   await press(laptop, "New request");
   await press(laptop, "Find blood now"); // the two units that just arrived are in its own storage now
   await title(laptop, "You have it here");

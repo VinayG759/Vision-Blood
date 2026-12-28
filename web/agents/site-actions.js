@@ -1,4 +1,5 @@
 // What this site's own agent may do on its own page.
+import { STOCK_AT } from "./bridge/stock.js";
 import { stockAction } from "./bridge/stock-action.js";
 
 const fillRequest = {
@@ -37,9 +38,28 @@ const recordReply = {
   },
 };
 
+// Only the blood group is the agent's to say. The register reads the number from this bank's own records.
+const reportCount = {
+  name: "report_count",
+  description: "Tell the National Blood Register how many units of one blood group this place has now. The number is read from this place's own records.",
+  effect: "write",
+  inputSchema: stockAction.inputSchema,
+  slyData: { reads: ["visit"] },
+  async execute({ group }, { slyData }) {
+    if (!slyData?.visit) throw new Error("There is nothing to report until a hospital is connected.");
+    const at = new URL(STOCK_AT.replace("/api/stock/", "/api/register/"));
+    at.search = new URLSearchParams({ group, visit: slyData.visit }).toString();
+    const response = await fetch(at, { method: "POST" });
+    if (!response.ok) throw new Error("The register did not get this count.");
+    const receipt = await response.json();
+    window.dispatchEvent(new CustomEvent("count-reported", { detail: receipt }));
+    return receipt;
+  },
+};
+
 export function registerActions(actions) {
   actions.register(stockAction);
-  if (document.documentElement.dataset.kind !== "hospital") return;
+  if (document.documentElement.dataset.kind !== "hospital") return actions.register(reportCount);
   actions.register(fillRequest);
   actions.register(recordReply);
 }

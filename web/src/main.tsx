@@ -4,7 +4,7 @@ import "@fontsource/barlow/700.css";
 import "@fontsource/barlow-condensed/700.css";
 import "./styles.css";
 import { createRoot } from "react-dom/client";
-import { askOwnAgent, newEngine } from "./agents/engine";
+import { askOwnAgent, newEngine, reportCount, type Count } from "./agents/engine";
 import { Finder } from "./agents/finder";
 import type { City } from "./city/city";
 import { answersFor, PLACES, type Group, type PlaceId } from "./data/places";
@@ -40,6 +40,12 @@ async function readStock(group: Group): Promise<number> {
   return (await reply.json()).units;
 }
 
+async function readRegister(): Promise<Count[]> {
+  const reply = await fetch(`${switchboard}/api/register?${new URLSearchParams({ visit: room?.visit ?? "" })}`);
+  if (!reply.ok) throw new Error("The register cannot be read right now.");
+  return reply.json();
+}
+
 /** Phones have no city, so its code is only fetched once there is room for it on the screen. */
 async function openCity(host: HTMLElement): Promise<City> {
   await new Promise<void>((roomy) => {
@@ -56,6 +62,6 @@ async function openCity(host: HTMLElement): Promise<City> {
 
 createRoot(document.getElementById("root")!).render(
   staff
-    ? <Desk site={site} room={joined} readStock={readStock} say={say} openCity={openCity} />
+    ? <Desk site={site} room={joined} readStock={readStock} report={(group) => reportCount(group, room?.visit)} readRegister={readRegister} say={say} openCity={openCity} />
     : <Hospital home={site} finder={new Finder(engine, site, addresses)} openCity={openCity} say={say} addresses={addresses} openRoom={openRoom} newEngine={() => newEngine()} />,
 );

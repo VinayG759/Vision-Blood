@@ -26,6 +26,8 @@ function answer({ messages, tools = [] }) {
     const units = Number(/STOCK \w+ \S+ (\d+)/.exec(results[0])?.[1] ?? 0);
     return { calls: [["website_record_reply", { status: units ? "has" : "cannot_help", units, quote: results[0].slice(0, 300) }]] };
   }
+  const told = /^REPORT: ((?:AB|A|B|O)[+-])$/.exec(said);
+  if (told) return results.length ? { content: "The register has it." } : { calls: [["website_report_count", { group: told[1] }]] };
   const helper = names.find((n) => n === "storage_agent" || n === "alert_agent");
   if (helper && /^(OWN:|ALERT)/.test(said)) {
     return results.length ? { content: results.at(-1) } : { calls: [[helper, { request: said.replace(/^OWN: /, "") }]] };
@@ -49,7 +51,7 @@ const places = JSON.parse(readFileSync(new URL("../../switchboard/db/places.json
 
 /** `slow` is how many milliseconds each answer takes, to see the page as it is with a real model. */
 export function startFakeModel(port, slow = 0) {
-  const seen = [], stockAsked = [];
+  const seen = [], stockAsked = [], reported = [];
   const server = http.createServer(async (req, res) => {
     const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
     const url = new URL(req.url, "http://localhost");
@@ -58,6 +60,12 @@ export function startFakeModel(port, slow = 0) {
       stockAsked.push(url);
       const group = url.searchParams.get("group");
       return res.writeHead(200, { ...cors, "content-type": "application/json" }).end(JSON.stringify({ place, name: places[place].name, group, units: places[place].stock[group], hoursSinceUpdate: 1 }));
+    }
+    const bank = /^\/api\/register\/(\w+)$/.exec(url.pathname)?.[1];
+    if (req.method === "POST" && bank) {
+      reported.push(url);
+      const group = url.searchParams.get("group");
+      return res.writeHead(200, { ...cors, "content-type": "application/json" }).end(JSON.stringify({ place: bank, group, units: places[bank].stock[group], minutesAgo: 0 }));
     }
     if (url.pathname === "/api/rooms") return res.writeHead(503, cors).end(); // no switchboard here: the search must work without it
     if (req.method !== "POST") return res.writeHead(204, cors).end();
@@ -74,5 +82,5 @@ export function startFakeModel(port, slow = 0) {
     res.writeHead(200, { ...cors, "content-type": "text/event-stream" });
     res.end(chunk({ role: "assistant", ...delta }, null) + chunk({}, a.calls ? "tool_calls" : "stop") + "data: [DONE]\n\n");
   });
-  return new Promise((ok) => server.listen(port, () => ok({ seen, stockAsked, close: () => new Promise((r) => { server.closeAllConnections(); server.close(r); }) })));
+  return new Promise((ok) => server.listen(port, () => ok({ seen, stockAsked, reported, close: () => new Promise((r) => { server.closeAllConnections(); server.close(r); }) })));
 }

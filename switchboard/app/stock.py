@@ -22,7 +22,7 @@ class StockDown(Exception):
 
 class Stock:
     def __init__(self, urls: dict[str, str]) -> None:
-        self._urls = urls
+        self._urls = {place: urls[place] for place in SEED if place in urls}
         self._pools: dict[str, asyncpg.Pool] = {}
 
     async def _pool(self, place: str) -> asyncpg.Pool:

@@ -38,7 +38,7 @@ export async function buildAgentFiles(site, env, out) {
   const answersFor = PLACES[site === "register" ? "hilltop" : site];
   const partners = hospital ? SITES.filter((s) => s !== site) : [];
   const urls = partners.map((s) => `${at[s]}/${s}_blood`);
-  const actions = hospital ? ["check_stock", "fill_request"] : ["check_stock"];
+  const actions = hospital ? ["check_stock", "fill_request"] : ["check_stock", "report_count"];
   const description = {
     hospital: `Asks the other hospitals, the blood banks and the National Blood Register for blood in an emergency, and tells how much ${me.name} has.`,
     bank: `Tells how much of each blood group ${me.name} has in stock.`,
