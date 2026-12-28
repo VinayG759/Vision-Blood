@@ -27,6 +27,13 @@ class Allowance:
     def use(self, caller: str) -> None:
         self._now()[caller] += 1
 
+    def take(self, caller: str) -> bool:
+        """Uses one call if there is one left."""
+        left = self.left(caller)
+        if left:
+            self.use(caller)
+        return left
+
 
 def address(request: Request) -> str:
     """The host in front of us writes the visitor's address in this header."""

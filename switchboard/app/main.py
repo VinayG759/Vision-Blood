@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, model_validator
 
 from .config import Settings
-from .ice import Ice
+from .ice import FIND_ONLY, Ice
 from .limits import HOUR, Allowance, address
 from .llm_proxy import ModelProxy
 from .register import Register, RegisterDown
@@ -97,17 +97,18 @@ def create_app(settings: Settings | None = None, clock: Callable[[], float] = ti
         if r.state == "cancelled" and "on_the_way" in r.times:
             await stock.move(r.for_place, visit, r.id, r.group, 0)
 
+    def ours(call: Call) -> None:
+        if call.headers.get("origin") not in settings.site_origins:
+            raise HTTPException(403, "This address only serves our own sites.")
+
     def shared(what: str) -> list:
         """Only our own sites may use this, and each address only so often."""
         allowance = Allowance(settings.calls_per_ip_hour, HOUR, clock)
 
         def check(call: Call) -> None:
-            if call.headers.get("origin") not in settings.site_origins:
-                raise HTTPException(403, "This address only serves our own sites.")
-            if not allowance.left(address(call)):
+            if not allowance.take(address(call)):
                 raise HTTPException(429, f"Too many {what} from this address. Try again in an hour.")
-            allowance.use(address(call))
-        return [Depends(check)]
+        return [Depends(ours), Depends(check)]
 
     @app.get("/health")
     async def health() -> dict:
@@ -187,7 +188,14 @@ def create_app(settings: Settings | None = None, clock: Callable[[], float] = ti
             delivering.cancel()
             room.leave(screen)
 
-    app.add_api_route("/api/ice", Ice.from_env().answer, methods=["GET"], dependencies=shared("voice calls"))
+    ice = Ice.from_env()
+    relays = Allowance(settings.calls_per_ip_hour, HOUR, clock)
+
+    @app.get("/api/ice", dependencies=[Depends(ours)])
+    async def set_up_a_call(call: Call) -> dict:
+        """The relay costs money, so it is limited. Without it most calls still connect."""
+        return await ice.answer() if relays.take(address(call)) else {"iceServers": FIND_ONLY}
+
     app.add_api_route("/v1/chat/completions", proxy.answer, methods=["POST"])
     return app
 
