@@ -13,6 +13,7 @@ class Settings:
     max_sockets: int = 10
     max_requests: int = 50
     room_idle_seconds: int = 3 * 3600
+    calls_per_ip_hour: int = 120  # of each: new rooms, voice call set-ups, reports to the register
     otari_api_key: str = field(default="", repr=False)
     otari_url: str = "https://api.otari.ai/api/v1"
     llm_model: str = ""

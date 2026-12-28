@@ -196,7 +196,7 @@ def with_app(story):
     async def go():
         app = create_app(Settings(site_origins=[ORIGIN]))
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test") as http:
-            code = (await http.post("/api/rooms")).json()["room"]
+            code = (await http.post("/api/rooms", headers={"origin": ORIGIN})).json()["room"]
             await story(app, http, code)
 
     asyncio.run(go())

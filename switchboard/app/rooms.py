@@ -75,7 +75,7 @@ class Rooms:
         if len(self._rooms) >= self._settings.max_rooms:
             raise Full
         code = "".join(secrets.choice(LETTERS) for _ in range(8))
-        self._rooms[code] = Room(code, self._clock())
+        self._rooms[code] = Room(code, self._clock(), book=RequestBook(most=self._settings.max_requests))
         return self._rooms[code]
 
     def get(self, code: str) -> Room | None:
@@ -84,3 +84,7 @@ class Rooms:
         if room:
             room.last_used = self._clock()
         return room
+
+    def has_visitor(self, visit: str) -> bool:
+        self._forget_idle()
+        return any(room.visit == visit for room in self._rooms.values())

@@ -3,7 +3,6 @@
 The counts live in memory and restart with the server, so the real ceiling is the spending limit on the key itself.
 """
 
-from collections import Counter
 from collections.abc import Callable
 import json
 import logging
@@ -14,33 +13,13 @@ from fastapi.responses import PlainTextResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
 from .config import Settings
+from .limits import DAY, HOUR, Allowance, address
 
 log = logging.getLogger(__name__)
-HOUR, DAY = 3600, 24 * 3600
 ALLOWANCE = "Today's free allowance is used up. To keep going, add your own key in AI model settings."
 NO_ANSWER = "The AI service did not answer. Please try again."
 # What the visitor is told when the AI service refuses: no credit left on our key, or too busy.
 REFUSALS = {402: (429, ALLOWANCE), 429: (429, NO_ANSWER)}
-
-
-class Allowance:
-    """At most `limit` calls per caller in each stretch of `seconds`."""
-
-    def __init__(self, limit: int, seconds: int, clock: Callable[[], float]) -> None:
-        self._limit, self._seconds, self._clock = limit, seconds, clock
-        self._stretch, self._used = -1, Counter()
-
-    def _now(self) -> Counter:
-        stretch = int(self._clock() // self._seconds)
-        if stretch != self._stretch:
-            self._stretch, self._used = stretch, Counter()
-        return self._used
-
-    def left(self, caller: str) -> bool:
-        return self._now()[caller] < self._limit
-
-    def use(self, caller: str) -> None:
-        self._now()[caller] += 1
 
 
 class ModelProxy:
@@ -74,7 +53,7 @@ class ModelProxy:
         if body.get("model") != s.llm_model:
             return PlainTextResponse("Only this site's own AI model can be used here.", 400)
 
-        caller = request.headers.get("x-real-ip") or (request.client.host if request.client else "unknown")
+        caller = address(request)
         if not (self._hourly.left(caller) and self._daily.left("everyone")):
             return PlainTextResponse(ALLOWANCE, 429)
         self._hourly.use(caller)

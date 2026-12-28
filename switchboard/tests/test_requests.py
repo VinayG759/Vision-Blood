@@ -1,6 +1,6 @@
 import pytest
 
-from app.requests import NotAllowed, RequestBook
+from app.requests import Full, NotAllowed, RequestBook
 
 
 def make(book, sender="lakeside", to="eastside", for_place=None, group="AB-", units=2):
@@ -117,16 +117,45 @@ def test_no_longer_needed_after_the_call():
     assert run(book, confirmed(book).id, ("eastside", "not_needed")) == ["not_needed"]
 
 
-def test_only_the_hospital_can_cancel_and_not_once_blood_is_moving():
+def test_only_the_hospital_can_cancel_and_not_in_the_middle_of_the_call():
     book = RequestBook()
     r = make(book)
     with pytest.raises(NotAllowed):
         book.apply(r.id, "eastside", "cancel")
     assert run(book, r.id, ("lakeside", "cancel")) == ["cancelled"]
-    moving = confirmed(book)
-    book.apply(moving.id, "eastside", "on_the_way")
+    talking = make(book)
+    run(book, talking.id, ("eastside", "alarm_on"), ("eastside", "call"), ("lakeside", "answer"))
     with pytest.raises(NotAllowed):
-        book.apply(moving.id, "lakeside", "cancel")
+        book.apply(talking.id, "lakeside", "cancel")
+
+
+@pytest.mark.parametrize("how", ["on_the_way", "collect"])
+def test_blood_that_never_comes_can_be_cancelled_by_the_hospital_only(how):
+    book = RequestBook()
+    r = confirmed(book)
+    book.apply(r.id, "eastside", how)
+    with pytest.raises(NotAllowed):
+        book.apply(r.id, "eastside", "cancel")
+    assert run(book, r.id, ("lakeside", "cancel")) == ["cancelled"]
+
+
+def test_a_bank_whose_call_was_not_answered_can_stop_its_alarm():
+    book = RequestBook()
+    r = make(book)
+    run(book, r.id, ("eastside", "alarm_on"))
+    with pytest.raises(NotAllowed):
+        book.apply(r.id, "eastside", "stop_alarm")  # it has to try first
+    assert run(book, r.id, ("eastside", "call"), ("eastside", "hang_up"), ("eastside", "stop_alarm")) == ["calling", "alarm_on", "moved_on"]
+
+
+def test_finished_requests_make_place_for_new_ones():
+    book = RequestBook(most=2)
+    first, second = make(book), make(book, group="O-")
+    with pytest.raises(Full):
+        make(book, group="O+")
+    book.apply(first.id, "lakeside", "cancel")
+    third = make(book, group="O+")
+    assert [r.id for r in book.all()] == [second.id, third.id]
 
 
 def test_every_step_keeps_the_moment_it_first_happened():

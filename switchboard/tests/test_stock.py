@@ -17,7 +17,8 @@ SEED = json.loads((Path(__file__).parents[1] / "db" / "places.json").read_text(e
 def with_stock(urls, use):
     async def go():
         stock = Stock(urls)
-        await stock.prepare()
+        for place in SEED:
+            await stock.prepare(place)
         try:
             return await use(stock)
         finally:
@@ -48,7 +49,8 @@ def test_one_place_cannot_open_another_places_database(database_urls):
 
 def test_blood_given_leaves_one_place_and_reaches_the_other(database_urls):
     async def use(stock):
-        await stock.move("visit-a", "r1", "eastside", "lakeside", "AB-", 2)
+        await stock.move("eastside", "visit-a", "r1", "AB-", -2)
+        await stock.move("lakeside", "visit-a", "r1", "AB-", 2)
         assert (await units(stock, "eastside", visit="visit-a"), await units(stock, "lakeside", visit="visit-a")) == (1, 2)
         assert (await units(stock, "eastside", visit="visit-b"), await units(stock, "eastside")) == (3, 3)
     with_stock(database_urls, use)
@@ -57,15 +59,17 @@ def test_blood_given_leaves_one_place_and_reaches_the_other(database_urls):
 def test_the_same_delivery_counts_once(database_urls):
     async def use(stock):
         for _ in range(2):
-            await stock.move("visit-c", "r2", "riverside", "lakeside", "AB-", 1)
+            await stock.move("riverside", "visit-c", "r2", "AB-", -1)
         assert await units(stock, "riverside", visit="visit-c") == 1
+        await stock.move("riverside", "visit-c", "r2", "AB-", 0)  # it was cancelled on the way
+        assert await units(stock, "riverside", visit="visit-c") == 2
     with_stock(database_urls, use)
 
 
 def test_starting_again_keeps_what_is_there(database_urls):
     async def use(stock):
-        await stock.move("visit-d", "r3", "hilltop", "lakeside", "O+", 1)
-        await stock.prepare()
+        await stock.move("hilltop", "visit-d", "r3", "O+", -1)
+        await stock.prepare("hilltop")
         assert await units(stock, "hilltop", "O+", "visit-d") == 4
     with_stock(database_urls, use)
 
@@ -76,7 +80,7 @@ def test_old_counts_say_their_age_until_the_next_count(database_urls):
         await admin.execute("UPDATE stock SET counted_at = now() - interval '30 hours'")
         await admin.close()
         assert (await stock.read("northgate", "O+"))["hoursSinceUpdate"] == 30
-        await stock.count()
+        await stock.count("northgate")
         assert (await stock.read("northgate", "O+"))["hoursSinceUpdate"] == 0
     with_stock(database_urls, use)
 
@@ -88,6 +92,42 @@ def test_a_database_that_is_down_is_an_error_never_zero_units():
             await stock.read("eastside", "AB-")
         await stock.close()
     asyncio.run(use())
+
+
+DEAD = "postgresql://x:x@127.0.0.1:1/x"
+
+
+def test_one_dead_database_does_not_stop_the_other_places_from_counting(database_urls):
+    async def use(stock):
+        for place in ("eastside", "hilltop"):
+            db = await asyncpg.connect(database_urls[place])
+            await db.execute("UPDATE stock SET counted_at = now() - interval '30 hours'")
+            await db.close()
+        some_down = Stock({**database_urls, "lakeside": DEAD, "eastside": DEAD})
+        keeping = asyncio.create_task(some_down.keep())
+        for _ in range(60):
+            if (await stock.read("hilltop", "O+"))["hoursSinceUpdate"] == 0:
+                break
+            await asyncio.sleep(0.05)
+        keeping.cancel()
+        await some_down.close()
+        assert (await stock.read("hilltop", "O+"))["hoursSinceUpdate"] == 0
+        await stock.count("eastside")
+    with_stock(database_urls, use)
+
+
+def test_a_move_that_could_not_be_saved_is_saved_before_the_next_answer(database_urls):
+    async def use(stock):
+        working, stock._urls["eastside"] = stock._urls["eastside"], DEAD
+        await stock._pools.pop("eastside").close()
+        await stock.move("eastside", "visit-e", "r9", "AB-", -2)  # no error: the delivery itself goes on
+        with pytest.raises(StockDown):
+            await stock.read("eastside", "AB-", "visit-e")
+        stock._urls["eastside"] = working
+        await stock._pools.pop("eastside").close()
+        assert await units(stock, "eastside", visit="visit-e") == 1
+        assert await units(stock, "eastside", visit="visit-e") == 1
+    with_stock(database_urls, use)
 
 
 @pytest.fixture
@@ -109,23 +149,34 @@ def test_wrong_questions_are_refused(client, path):
     assert client.get(path).status_code == 422
 
 
-def test_received_blood_changes_the_stock_for_this_visitor_only(client, monkeypatch):
+@pytest.mark.parametrize("last, after", [
+    (lambda step, hospital: step(hospital, "received", "received"), (1, 2)),
+    (lambda step, hospital: step(hospital, "cancel", "cancelled"), (3, 0))], ids=["received", "never came"])
+def test_blood_leaves_the_bank_when_it_is_sent_and_comes_back_if_cancelled(client, monkeypatch, last, after):
     move = Stock.move
 
     async def slowly(*args):
         await asyncio.sleep(0.3)
         return await move(*args)
 
-    monkeypatch.setattr(Stock, "move", slowly)  # the screens may hear "received" only once it is saved
+    monkeypatch.setattr(Stock, "move", slowly)  # the screens may hear a step only once it is saved
     made = client.post("/api/rooms").json()
     code, visit = made["room"], made["visit"]
+    left = lambda place="eastside": client.get(f"/api/stock/{place}", params={"group": "AB-", "visit": visit}).json()["units"]
     with client.websocket_connect(f"/ws/{code}/lakeside") as hospital, client.websocket_connect(f"/ws/{code}/eastside") as bank:
         id = client.post(f"/api/rooms/{code}/requests", json={"from": "lakeside", "to": "eastside", "for_place": "eastside", "group": "AB-", "units": 2}).json()["id"]
-        for ws, event in [(bank, "alarm_on"), (bank, "call"), (hospital, "answer"), (bank, "hang_up"), (bank, "on_the_way"), (hospital, "received")]:
+        def step(ws, event, state):
             ws.send_json({"type": "event", "id": id, "event": event})
-            while not any(r["state"] == {"alarm_on": "alarm_on", "call": "calling", "answer": "talking", "hang_up": "confirmed"}.get(event, event) for r in ws.receive_json().get("requests", [])):
+            while not any(r["state"] == state for r in ws.receive_json().get("requests", [])):
                 pass
-        assert read(client, visit=visit).json()["units"] == 1
+
+        for ws, event, state in [(bank, "alarm_on", "alarm_on"), (bank, "call", "calling"), (hospital, "answer", "talking"), (bank, "hang_up", "confirmed")]:
+            step(ws, event, state)
+        assert left() == 3
+        step(bank, "on_the_way", "on_the_way")
+        assert (left(), left("lakeside")) == (1, 0)  # gone from the bank, not here yet, so nobody can promise it twice
+        last(step, hospital)
+        assert (left(), left("lakeside")) == after
     assert read(client).json()["units"] == 3
 
 

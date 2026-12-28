@@ -14,6 +14,7 @@ STEPS = {
     ("alarm_on", "call"): (RECEIVER, "calling"),
     ("calling", "answer"): (HOSPITAL, "talking"),
     ("calling", "hang_up"): (EITHER, "alarm_on"),
+    ("alarm_on", "stop_alarm"): (RECEIVER, "moved_on"),  # only after a call that nobody answered
     ("talking", "hang_up"): (EITHER, "confirmed"),
     ("confirmed", "on_the_way"): (RECEIVER, "on_the_way"),
     ("confirmed", "collect"): (RECEIVER, "collecting"),
@@ -21,8 +22,12 @@ STEPS = {
     ("on_the_way", "received"): (HOSPITAL, "received"),
     ("collecting", "received"): (EITHER, "received"),
     **{(s, "move_on"): (HOSPITAL, "moved_on") for s in ("sent", "alarm_on")},
-    **{(s, "cancel"): (HOSPITAL, "cancelled") for s in ("sent", "alarm_on", "calling", "confirmed")},
+    **{(s, "cancel"): (HOSPITAL, "cancelled") for s in ("sent", "alarm_on", "calling", "confirmed", "on_the_way", "collecting")},
 }
+
+
+class Full(Exception):
+    """Too many requests are open at once."""
 
 
 class NotAllowed(Exception):
@@ -59,7 +64,8 @@ class Request:
 class RequestBook:
     """Kept in the order the hospitals asked. Nothing here ranks one hospital above another."""
 
-    def __init__(self, clock: Callable[[], float] = time.time) -> None:
+    def __init__(self, clock: Callable[[], float] = time.time, most: int = 50) -> None:
+        self._most = most
         self._clock = clock
         self._by_id: dict[str, Request] = {}
 
@@ -70,6 +76,11 @@ class RequestBook:
         for r in self._by_id.values():
             if r.state not in CLOSED and (r.sender, r.to, r.for_place, r.group, r.units) == (sender, to, for_place, group, units):
                 return r
+        if len(self._by_id) >= self._most:
+            finished = next((r.id for r in self._by_id.values() if r.state in CLOSED), None)
+            if finished is None:
+                raise Full
+            del self._by_id[finished]
         r = Request(secrets.token_hex(4), sender, to, for_place, group, units)
         r.enter("sent", self._clock())
         self._by_id[r.id] = r
@@ -85,7 +96,8 @@ class RequestBook:
         r.other_side(site)
         who, following = STEPS.get((r.state, event), (None, None))
         side = HOSPITAL if site == r.sender else RECEIVER
-        if following is None or who not in (side, EITHER):
+        called = event != "stop_alarm" or "calling" in r.times
+        if following is None or who not in (side, EITHER) or not called:
             raise NotAllowed(f"{site} cannot {event} while {r.state}")
         r.enter(following, self._clock())
         return r

@@ -30,7 +30,12 @@ def listed(client, place, group, visit=""):
 
 
 def deliver(client, visit, id, giver, units):
-    client.portal.call(client.app.state.stock.move, visit, id, giver, "lakeside", "AB-", units)
+    client.portal.call(client.app.state.stock.move, giver, visit, id, "AB-", -units)
+
+
+@pytest.fixture
+def visit(client):
+    return client.post("/api/rooms").json()["visit"]
 
 
 def test_the_register_starts_with_what_every_bank_reported_this_morning(client):
@@ -39,32 +44,36 @@ def test_the_register_starts_with_what_every_bank_reported_this_morning(client):
     assert {r["minutesAgo"] for r in rows} == {360}
 
 
-def test_a_report_puts_the_banks_own_count_in_the_register_and_gives_a_receipt(client):
-    deliver(client, "visit-r", "reg1", "eastside", 2)
-    assert listed(client, "eastside", "AB-", "visit-r") == (3, 360)  # not yet told
-    receipt = client.post("/api/register/eastside", params={"group": "AB-", "visit": "visit-r"})
+def test_a_report_puts_the_banks_own_count_in_the_register_and_gives_a_receipt(client, visit):
+    deliver(client, visit, "reg1", "eastside", 2)
+    assert listed(client, "eastside", "AB-", visit) == (3, 360)  # not yet told
+    receipt = client.post("/api/register/eastside", params={"group": "AB-", "visit": visit})
     assert (receipt.status_code, receipt.json()) == (200, {"place": "eastside", "group": "AB-", "units": 1, "minutesAgo": 0})
-    assert listed(client, "eastside", "AB-", "visit-r") == (1, 0)
-    assert listed(client, "eastside", "O+", "visit-r") == (8, 360)
+    assert listed(client, "eastside", "AB-", visit) == (1, 0)
+    assert listed(client, "eastside", "O+", visit) == (8, 360)
 
 
-def test_one_visitors_report_is_not_seen_by_another(client):
-    deliver(client, "visit-s", "reg2", "riverside", 2)
-    client.post("/api/register/riverside", params={"group": "AB-", "visit": "visit-s"})
-    assert (listed(client, "riverside", "AB-", "visit-s")[0], listed(client, "riverside", "AB-", "visit-t")[0], listed(client, "riverside", "AB-")[0]) == (0, 2, 2)
+def test_one_visitors_report_is_not_seen_by_another(client, visit):
+    deliver(client, visit, "reg2", "riverside", 2)
+    client.post("/api/register/riverside", params={"group": "AB-", "visit": visit})
+    assert (listed(client, "riverside", "AB-", visit)[0], listed(client, "riverside", "AB-", "visit-t")[0], listed(client, "riverside", "AB-")[0]) == (0, 2, 2)
 
 
-def test_reporting_again_replaces_the_count(client):
+def test_reporting_again_replaces_the_count(client, visit):
     for id in ("reg3", "reg4"):
-        deliver(client, "visit-u", id, "eastside", 1)
-        client.post("/api/register/eastside", params={"group": "AB-", "visit": "visit-u"})
-    assert listed(client, "eastside", "AB-", "visit-u") == (1, 0)
-    assert len(client.get("/api/register", params={"visit": "visit-u"}).json()) == 24
+        deliver(client, visit, id, "eastside", 1)
+        client.post("/api/register/eastside", params={"group": "AB-", "visit": visit})
+    assert listed(client, "eastside", "AB-", visit) == (1, 0)
+    assert len(client.get("/api/register", params={"visit": visit}).json()) == 24
 
 
 @pytest.mark.parametrize("place, q", [("lakeside", {"group": "AB-", "visit": "v"}), ("register", {"group": "AB-", "visit": "v"}), ("eastside", {"group": "C", "visit": "v"}), ("eastside", {"group": "AB-"})])
 def test_only_a_bank_can_report_a_real_group_for_a_visitor(client, place, q):
     assert client.post(f"/api/register/{place}", params=q).status_code == 422
+
+
+def test_only_a_visitor_with_an_open_room_can_report(client):
+    assert client.post("/api/register/eastside", params={"group": "AB-", "visit": "made-up"}).status_code == 404
 
 
 def test_a_new_day_keeps_a_visitors_reports_and_forgets_old_ones(database_urls):
@@ -89,5 +98,6 @@ def test_a_register_that_is_down_says_so(database_urls):
     urls = {k: v for k, v in database_urls.items() if k != "register"}
     with TestClient(create_app(Settings(site_origins=[ORIGIN], database_urls=urls)), headers={"origin": ORIGIN}) as c:
         assert c.get("/api/register").status_code == 503
-        assert c.post("/api/register/eastside", params={"group": "AB-", "visit": "v"}).status_code == 503
+        visit = c.post("/api/rooms").json()["visit"]
+        assert c.post("/api/register/eastside", params={"group": "AB-", "visit": visit}).status_code == 503
         assert c.get("/api/stock/eastside", params={"group": "AB-"}).status_code == 200

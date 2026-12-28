@@ -7,15 +7,16 @@ import time
 from typing import Literal
 
 import httpx
-from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Query, Request as Call, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, model_validator
 
 from .config import Settings
 from .ice import Ice
+from .limits import HOUR, Allowance, address
 from .llm_proxy import ModelProxy
 from .register import Register, RegisterDown
-from .requests import NotAllowed, Request
+from .requests import Full as TooManyOpen, NotAllowed, Request
 from .rooms import Full, Room, Rooms, Screen
 from .stock import Stock, StockDown
 
@@ -88,16 +89,31 @@ def create_app(settings: Settings | None = None, clock: Callable[[], float] = ti
     app.add_middleware(CORSMiddleware, allow_origins=settings.site_origins, allow_methods=["GET", "POST"], allow_headers=["*"])
 
     async def save(visit: str, r: Request) -> None:
-        try:
-            await stock.move(visit, r.id, r.for_place, r.sender, r.group, r.units)
-        except StockDown as e:
-            log.error("Delivery %s is not in the stock list of %s", r.id, e)
+        """Blood leaves the giver's stock when it is sent, reaches the hospital's when received, and comes back if cancelled."""
+        if r.state in ("on_the_way", "received"):
+            await stock.move(r.for_place, visit, r.id, r.group, -r.units)
+        if r.state == "received":
+            await stock.move(r.sender, visit, r.id, r.group, r.units)
+        if r.state == "cancelled" and "on_the_way" in r.times:
+            await stock.move(r.for_place, visit, r.id, r.group, 0)
+
+    def shared(what: str) -> list:
+        """Only our own sites may use this, and each address only so often."""
+        allowance = Allowance(settings.calls_per_ip_hour, HOUR, clock)
+
+        def check(call: Call) -> None:
+            if call.headers.get("origin") not in settings.site_origins:
+                raise HTTPException(403, "This address only serves our own sites.")
+            if not allowance.left(address(call)):
+                raise HTTPException(429, f"Too many {what} from this address. Try again in an hour.")
+            allowance.use(address(call))
+        return [Depends(check)]
 
     @app.get("/health")
     async def health() -> dict:
         return {"ok": True}
 
-    @app.post("/api/rooms")
+    @app.post("/api/rooms", dependencies=shared("new rooms"))
     async def new_room() -> dict:
         try:
             room = rooms.create()
@@ -119,9 +135,11 @@ def create_app(settings: Settings | None = None, clock: Callable[[], float] = ti
         except RegisterDown:
             raise HTTPException(503, "The register cannot be read right now.")
 
-    @app.post("/api/register/{place}")
+    @app.post("/api/register/{place}", dependencies=shared("reports"))
     async def report(place: Bank, group: Group, visit: str = Query(min_length=1, max_length=32)) -> dict:
         """The count comes from the bank's own database, so a report cannot be mistyped or made up."""
+        if not rooms.has_visitor(visit):
+            raise HTTPException(404, "This room has ended. Reload the page.")
         try:
             return await register.record(visit, place, group, (await stock.read(place, group, visit))["units"])
         except (StockDown, RegisterDown):
@@ -132,9 +150,10 @@ def create_app(settings: Settings | None = None, clock: Callable[[], float] = ti
         room = rooms.get(code)
         if not room:
             raise HTTPException(404, "This room has ended. Reload the page.")
-        if len(room.book.all()) >= settings.max_requests:
-            raise HTTPException(429, "This room has made too many requests. Reload the page.")
-        request = room.book.create(body.sender, body.to, body.for_place, body.group, body.units)
+        try:
+            request = room.book.create(body.sender, body.to, body.for_place, body.group, body.units)
+        except TooManyOpen:
+            raise HTTPException(429, "Too many requests are open. Finish or cancel one first.")
         room.tell_state()
         return {"id": request.id, "state": request.state, "screen_open": body.to in room.present()}
 
@@ -159,8 +178,7 @@ def create_app(settings: Settings | None = None, clock: Callable[[], float] = ti
                 rooms.get(code)  # marks the room as in use
                 moved = handle(room, screen, text)
                 if moved:
-                    if moved.state == "received":
-                        await save(room.visit, moved)  # first, so whoever hears it reads the new count
+                    await save(room.visit, moved)  # first, so whoever hears it reads the new count
                     room.tell_state()
         except WebSocketDisconnect:
             pass
@@ -169,7 +187,7 @@ def create_app(settings: Settings | None = None, clock: Callable[[], float] = ti
             delivering.cancel()
             room.leave(screen)
 
-    app.add_api_route("/api/ice", Ice.from_env().answer, methods=["GET"])
+    app.add_api_route("/api/ice", Ice.from_env().answer, methods=["GET"], dependencies=shared("voice calls"))
     app.add_api_route("/v1/chat/completions", proxy.answer, methods=["POST"])
     return app
 
