@@ -11,7 +11,9 @@ vi.mock("../city/sound", () => ({ wakeSound: vi.fn(), beep: vi.fn(), ring: vi.fn
 const user = userEvent.setup();
 let hear: (now: RoomNow) => void, signal: (data: unknown) => Promise<void>, signals: any[], sent: unknown[][];
 const onStep = vi.fn(), onDone = vi.fn();
-const request = (state: BloodRequest["state"]): BloodRequest => ({ id: "a1", from: "lakeside", to: "eastside", for_place: "eastside", group: "AB-", units: 2, state });
+const T = 1_800_000_000_000;
+const TIMES = { sent: T, alarm_on: T + 400, calling: T + 9_000, talking: T + 12_000, on_the_way: T + 33_000, received: T + 90_000 };
+const request = (state: BloodRequest["state"]): BloodRequest => ({ id: "a1", from: "lakeside", to: "eastside", for_place: "eastside", group: "AB-", units: 2, state, times: TIMES });
 const at = (state: BloodRequest["state"], link: RoomNow["link"] = "live"): RoomNow => ({ link, requests: [request(state)], present: [] });
 const tell = (now: RoomNow) => act(async () => { hear(now); await new Promise((d) => setTimeout(d, 5)); });
 const title = () => screen.getByRole("heading").textContent!.trim();
@@ -27,7 +29,7 @@ async function open(state: BloodRequest["state"], microphone: () => Promise<unkn
     onSignal(l: (id: string, data: unknown) => void) { signal = (data) => act(async () => { l("a1", data); await new Promise((d) => setTimeout(d, 5)); }); return () => {}; },
     ice: async () => [],
   };
-  render(<HospitalCall request={first.requests[0]!} room={room} have={3} askedAt={new Date(2026, 11, 27, 18, 2)} onStep={onStep} onDone={onDone} />);
+  render(<HospitalCall request={first.requests[0]!} room={room} have={3} foundAfter={4_000} onStep={onStep} onDone={onDone} />);
   await act(async () => { await new Promise((d) => setTimeout(d, 5)); });
 }
 beforeEach(() => { signals = []; sent = []; vi.clearAllMocks(); });
@@ -87,16 +89,21 @@ test("on the way, then received with the times that were really seen", async () 
   expect(sent).toEqual([["a1", "received"]]);
   await tell(at("received"));
   expect(title()).toBe("Blood received");
-  expect(screen.getAllByRole("term").map((t) => t.textContent)).toEqual(["Blood", "From", "Asked", "Call answered", "Received"]);
-  expect(screen.getByText("18:02")).toBeTruthy();
+  expect(screen.getByText("The alarm rang 4.4 s after the press")).toBeTruthy();
+  expect(screen.getByText("2 units of AB− from Eastside Blood Bank, 4 km away.")).toBeTruthy();
+  const rows = screen.getAllByRole("listitem").map((l) => l.textContent);
+  expect(rows).toHaveLength(7);
+  expect(rows[0]).toMatch(/^You pressed Find blood now\d\d:\d\d:\d\d$/);
+  expect(rows[2]).toMatch(/^Eastside’s alarm rang4\.4 s$/);
+  expect(rows[6]).toMatch(/^Received1 min 34 s$/);
   await press("New request");
   expect(onDone).toHaveBeenCalled();
   expect(onStep.mock.calls.map((c) => c[0])).toEqual(["calling", "talking", "on_the_way", "received"]);
 });
 
-test("a time this page did not see is left out", async () => {
+test("the steps come from the server, so a page opened late shows them too", async () => {
   await open("received");
-  expect(screen.getAllByRole("term").map((t) => t.textContent)).toEqual(["Blood", "From", "Asked"]);
+  expect(screen.getAllByRole("listitem")).toHaveLength(7);
 });
 
 test("collecting it themselves", async () => {

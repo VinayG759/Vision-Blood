@@ -12,6 +12,8 @@ export interface BloodRequest {
   group: Group;
   units: number;
   state: Step;
+  /** When each step first happened, by the server's clock, in milliseconds. */
+  times: Partial<Record<Step, number>>;
 }
 
 export interface RoomNow {

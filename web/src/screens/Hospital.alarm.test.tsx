@@ -21,11 +21,11 @@ class FakeRoom {
   async requestBlood(to: PlaceId, for_place: PlaceId, group: string, units: number) {
     this.asked.push([to, for_place, group, units]);
     const id = `r${this.asked.length}`;
-    this.now = { ...this.now, requests: [...this.now.requests, { id, from: "lakeside", to, for_place, group, units, state: "sent" } as BloodRequest] };
+    this.now = { ...this.now, requests: [...this.now.requests, { id, from: "lakeside", to, for_place, group, units, state: "sent", times: { sent: Date.now() } } as BloodRequest] };
     this.all.forEach((l) => l(this.now));
     return { id, state: "sent" as Step, screen_open: true };
   }
-  step(id: string, state: Step) { this.tell({ requests: this.now.requests.map((r) => (r.id === id ? { ...r, state } : r)) }); }
+  step(id: string, state: Step) { this.tell({ requests: this.now.requests.map((r) => (r.id === id ? { ...r, state, times: { ...r.times, [state]: Date.now() } } : r)) }); }
   send(id: string, event: string) { this.sent.push(`${id} ${event}`); return true; }
   signal() { return true; }
   onSignal() { return () => {}; }
@@ -146,6 +146,19 @@ test("a call stops the clock, and the city follows it to the end", async () => {
   expect(screen.getByRole("heading", { name: "Which blood do you need?" })).toBeTruthy();
 });
 
+test("the record afterwards starts at the press and includes the place that did not call", async () => {
+  await eastside();
+  room.step("r1", "alarm_on");
+  act(() => { vi.advanceTimersByTime(45_000); });
+  room.step("r1", "moved_on");
+  await found("riverside", 2, 6);
+  for (const step of ["alarm_on", "calling", "talking", "on_the_way", "received"] as Step[]) room.step("r2", step);
+  const words = screen.getAllByRole("listitem").map((l) => l.querySelector("span")!.textContent);
+  expect(words).toEqual(["You pressed Find blood now", "The agents found it at Eastside", "Eastside’s alarm rang", "No call from Eastside",
+    "Next nearest: Riverside", "Riverside’s alarm rang", "Riverside called you", "You answered", "On the way", "Received"]);
+  expect(screen.getByText(/^The alarm rang [\d.]+ s after the press$/)).toBeTruthy();
+});
+
 test("cancelling tells the other side to stand down", async () => {
   await eastside();
   room.step("r1", "alarm_on");
@@ -170,7 +183,7 @@ test("without the switchboard the search still ends with a number to call", asyn
 });
 
 test("reloading in the middle comes back to the same request", async () => {
-  room.now.requests = [{ id: "r9", from: "lakeside", to: "eastside", for_place: "eastside", group: "O-", units: 1, state: "on_the_way" }];
+  room.now.requests = [{ id: "r9", from: "lakeside", to: "eastside", for_place: "eastside", group: "O-", units: 1, state: "on_the_way", times: {} }];
   await show();
   expect(screen.getByRole("button", { name: "We received it" })).toBeTruthy();
   expect(room.asked).toEqual([]);

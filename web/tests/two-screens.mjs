@@ -60,7 +60,11 @@ try {
   await phone.getByText("The register has it").waitFor({ timeout: 25_000 });
   await phone.getByText(/^AB−: 1 unit, received at/).waitFor();
   times.receivedToRegister = (Date.now() - received) / 1000;
+  times.record = (await laptop.getByRole("list", { name: "What happened" }).getByRole("listitem").allInnerTexts()).map((t) => t.replace(/\s+/g, " "));
   await shot("received");
+  await laptop.setViewportSize({ width: 390, height: 844 });
+  await laptop.screenshot({ path: path.join(out, "record-phone.jpg"), type: "jpeg", quality: 75 });
+  await laptop.setViewportSize({ width: 1366, height: 768 });
   for (const [who, viewport] of [["laptop", { width: 1366, height: 768 }], ["phone", { width: 390, height: 844 }]]) {
     const register = await open(`register ${who}`, viewport);
     await register.goto(registerPage);

@@ -1,9 +1,10 @@
-import { Bike, Check, CircleCheck, Hourglass, MicOff, Package, Phone, PhoneOff, WifiOff } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { BellRing, Bike, Bot, Check, CircleCheck, Hourglass, MicOff, Package, Phone, PhoneCall, PhoneMissed, PhoneOff, Pointer, WifiOff, type LucideIcon } from "lucide-react";
+import { useEffect, useState } from "react";
 import { wakeSound } from "../city/sound";
 import { km, PLACES } from "../data/places";
 import { WORDS } from "../room/call";
 import type { BloodRequest, Room, RoomNow, Step, StepEvent } from "../room/room";
+import { lasted, timeline, type Moment } from "../room/timeline";
 import { dial, Orb, Panel, phoneRings, Pict, Said, useCall, useRinging, Voice } from "./panel";
 import { count, Flaps, minus, Words } from "./parts";
 
@@ -13,26 +14,23 @@ export interface HospitalCallProps {
   room: Pick<Room, "on" | "send" | "signal" | "onSignal" | "ice">;
   /** Units the place said it has. */
   have: number;
-  /** When Find blood now was pressed, for the receipt. */
-  askedAt?: Date;
+  /** How long the search took, in milliseconds. Not known after a reload. */
+  foundAfter?: number;
   /** Each new step, so the city can follow. */
   onStep?: (step: Step) => void;
   /** New request was pressed. */
   onDone: () => void;
 }
 
-const clock = (at: Date) => at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+const clock = (at: number) => new Date(at).toLocaleTimeString("en-GB");
 
 /** The hospital's side from the ringing until the blood is here. Before that it shows nothing. */
-export function HospitalCall({ request, room, have, askedAt, onStep, onDone }: HospitalCallProps) {
+export function HospitalCall({ request, room, have, foundAfter, onStep, onDone }: HospitalCallProps) {
   const [now, setNow] = useState<RoomNow>({ link: "live", requests: [request], present: [] });
   useEffect(() => room.on(setNow), [room]);
   const r = now.requests.find((one) => one.id === request.id) ?? request;
   const lost = now.link !== "live";
 
-  const seen = useRef<Partial<Record<Step, Date>>>({});
-  const first = useRef(r.state);
-  if (r.state !== first.current) seen.current[r.state] ??= new Date();
   useEffect(() => onStep?.(r.state), [r.state]);
 
   const voice = useCall(room, r, "hospital");
@@ -84,9 +82,9 @@ export function HospitalCall({ request, room, have, askedAt, onStep, onDone }: H
         actions={<>{gotIt}{callThem("quiet")}</>} />;
 
     case "received": {
-      const times: [string, Date | undefined][] = [["Asked", askedAt], ["Call answered", seen.current.talking], ["Received", seen.current.received]];
-      const rows = [["Blood", what], ["From", holder.name], ...times.flatMap(([name, at]) => (at ? [[name, clock(at)]] : []))];
-      return <Panel key="got" tone="good" title={<Words>Blood received</Words>} middle={<dl className="receipt">{rows.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}
+      const moments = timeline(now.requests, r.id, foundAfter), rang = moments.find((m) => m.step === "alarm_on");
+      return <Panel key="got" tone="good" title={<Words>Blood received</Words>} line={foundAfter !== undefined && rang && `The alarm rang ${lasted(rang.after)} after the press`}
+        sub={`${what} from ${holder.name}, ${far} km away.`} middle={<Timeline moments={moments} />}
         actions={<button className="main" onClick={onDone}>New request</button>} />;
     }
 
@@ -97,4 +95,18 @@ export function HospitalCall({ request, room, have, askedAt, onStep, onDone }: H
     default:
       return null; // the search, the alarm and cancelling belong to the hospital's own screen
   }
+}
+
+const ICONS: Partial<Record<Moment["step"], LucideIcon>> = { pressed: Pointer, sent: Bot, alarm_on: BellRing, calling: PhoneCall, talking: Phone, moved_on: PhoneMissed, on_the_way: Bike, collecting: Package, received: Check };
+
+/** Every step with its time: the clock for the first one, then how long after it (React Bits, Animated List). */
+function Timeline({ moments }: { moments: Moment[] }) {
+  return (
+    <ol className="timeline" aria-label="What happened">
+      {moments.map((m, i) => {
+        const Icon = ICONS[m.step]!;
+        return <li key={i} style={{ animationDelay: `${0.15 + i * 0.12}s` }}><Icon size={18} strokeWidth={2.4} aria-hidden="true" /><span>{m.words}</span><time dateTime={new Date(m.at).toISOString()}>{i ? lasted(m.after) : clock(m.at)}</time></li>;
+      })}
+    </ol>
+  );
 }

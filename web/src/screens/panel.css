@@ -38,12 +38,12 @@
 .said .mine { align-self: flex-end; background: var(--ink); color: #fff; }
 .said strong { display: block; font-size: 14px; }
 
-.receipt { padding: 4px 18px; border-radius: 6px; background: #fff; color: var(--ink); animation: tearTicket 0.7s cubic-bezier(0.22, 1, 0.36, 1) backwards; transform-origin: 0 0; }
-@keyframes tearTicket { from { transform: translateY(-34px) rotate(-3deg); opacity: 0; } }
-.receipt div { padding: 8px 0; display: flex; justify-content: space-between; gap: 16px; }
-.receipt div + div { border-top: 2px dashed #b3c3ce; }
-.receipt dt { color: var(--mute); }
-.receipt dd { margin: 0; font-weight: 700; }
+.timeline { padding: 6px 18px; border-radius: 6px; background: #fff; color: var(--ink); }
+.timeline li { position: relative; min-height: 38px; display: flex; align-items: center; gap: 14px; animation: animatedList 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.25) backwards; }
+.timeline li + li::before { content: ""; position: absolute; left: 8px; top: -9px; height: 18px; border-left: 2px solid #b3c3ce; }
+.timeline svg { flex: none; }
+.timeline span { flex: 1; }
+.timeline time { font-weight: 700; white-space: nowrap; }
 
 .orb { position: relative; display: grid; place-items: center; width: 176px; height: 176px; margin: 60px auto; border-radius: 50%; background: var(--ink); color: #fff; }
 .panel.act .orb { background: #fff; color: var(--red); }

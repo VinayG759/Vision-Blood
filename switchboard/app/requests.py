@@ -1,7 +1,9 @@
 """One request for blood, from the press of the button until the blood arrives."""
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 import secrets
+import time
 
 HOSPITAL, RECEIVER, EITHER = "hospital", "receiver", "either"
 CLOSED = {"received", "moved_on", "cancelled", "not_needed"}
@@ -36,10 +38,15 @@ class Request:
     group: str
     units: int
     state: str = "sent"
+    times: dict[str, int] = field(default_factory=dict)  # when each state was first reached, in milliseconds
+
+    def enter(self, state: str, now: float) -> None:
+        self.state = state
+        self.times.setdefault(state, round(now * 1000))
 
     def public(self) -> dict:
         return {"id": self.id, "from": self.sender, "to": self.to, "for_place": self.for_place,
-                "group": self.group, "units": self.units, "state": self.state}
+                "group": self.group, "units": self.units, "state": self.state, "times": self.times}
 
     def other_side(self, site: str) -> str:
         if site == self.sender:
@@ -52,7 +59,8 @@ class Request:
 class RequestBook:
     """Kept in the order the hospitals asked. Nothing here ranks one hospital above another."""
 
-    def __init__(self) -> None:
+    def __init__(self, clock: Callable[[], float] = time.time) -> None:
+        self._clock = clock
         self._by_id: dict[str, Request] = {}
 
     def all(self) -> list[Request]:
@@ -63,6 +71,7 @@ class RequestBook:
             if r.state not in CLOSED and (r.sender, r.to, r.for_place, r.group, r.units) == (sender, to, for_place, group, units):
                 return r
         r = Request(secrets.token_hex(4), sender, to, for_place, group, units)
+        r.enter("sent", self._clock())
         self._by_id[r.id] = r
         return r
 
@@ -78,5 +87,5 @@ class RequestBook:
         side = HOSPITAL if site == r.sender else RECEIVER
         if following is None or who not in (side, EITHER):
             raise NotAllowed(f"{site} cannot {event} while {r.state}")
-        r.state = following
+        r.enter(following, self._clock())
         return r

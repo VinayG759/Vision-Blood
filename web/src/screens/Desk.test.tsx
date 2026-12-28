@@ -22,7 +22,7 @@ const room = {
   ice: async () => [],
   send: (...sent: unknown[]) => (send as unknown as (...a: unknown[]) => boolean)(...sent),
 };
-const request = (state: BloodRequest["state"] = "sent", more: Partial<BloodRequest> = {}): BloodRequest => ({ id: "a1", from: "lakeside", to: "eastside", for_place: "eastside", group: "AB-", units: 2, state, ...more });
+const request = (state: BloodRequest["state"] = "sent", more: Partial<BloodRequest> = {}): BloodRequest => ({ id: "a1", from: "lakeside", to: "eastside", for_place: "eastside", group: "AB-", units: 2, state, times: {}, ...more });
 const tell = (next: RoomNow) => act(async () => { now = next; hear(next); });
 /** Long enough for two painted frames. */
 const painted = () => act(() => new Promise((done) => setTimeout(done, 60)));

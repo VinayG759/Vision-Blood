@@ -51,7 +51,8 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
   const [asked, setAsked] = useState<PlaceId[]>([]);
   const [cancelling, setCancelling] = useState(false);
   const [unanswered, setUnanswered] = useState<PlaceId[]>([]);
-  const [askedAt, setAskedAt] = useState<Date>();
+  const pressedAt = useRef<number>(undefined);
+  const [foundAfter, setFoundAfter] = useState<number>();
   const [room, setRoom] = useState<RoomLine | null>();
   const host = useRef<HTMLDivElement>(null);
   const city = useRef<City | null>(null);
@@ -100,6 +101,11 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
   const { request } = alarm, step = request?.state;
   const inCall = request && IN_CALL.includes(request.state);
 
+  // The search took until the first place was told. The next places, if it does not call, come later in the story.
+  useEffect(() => {
+    if (request && pressedAt.current) setFoundAfter((known) => known ?? Date.now() - pressedAt.current!);
+  }, [request?.id]);
+
   const before = useRef<Step>(undefined);
   useEffect(() => {
     const was = before.current;
@@ -123,7 +129,8 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
     setAnswers({});
     setAsked([]);
     setUnanswered([]);
-    setAskedAt(new Date());
+    pressedAt.current = Date.now();
+    setFoundAfter(undefined);
     setStage({ name: "asking" });
     city.current?.reset();
     city.current?.need(minus(group) as Group, units, GROUPS.indexOf(group));
@@ -225,7 +232,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
       ) : stage.name === "keys" ? (
         <Keys reason={stage.reason} onDone={startOver} />
       ) : stage.name === "near" && request && inCall ? (
-        <HospitalCall key={request.id} request={request} room={room!} have={stage.units} askedAt={askedAt} onDone={startOver} />
+        <HospitalCall key={request.id} request={request} room={room!} have={stage.units} foundAfter={foundAfter} onDone={startOver} />
       ) : stage.name === "near" ? (
         <Band tone="good" key={stage.place} title={<Words>{`${PLACES[stage.place].short} is the nearest`}</Words>} line={`${count(stage.units)} of ${minus(group)}, ${km(home, stage.place)} km away`}
           sub={<><span role="status">{told(alarm.told, stage.place, unanswered.at(-1))}</span><Call place={stage.place} /></>}

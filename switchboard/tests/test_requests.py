@@ -127,3 +127,20 @@ def test_only_the_hospital_can_cancel_and_not_once_blood_is_moving():
     book.apply(moving.id, "eastside", "on_the_way")
     with pytest.raises(NotAllowed):
         book.apply(moving.id, "lakeside", "cancel")
+
+
+def test_every_step_keeps_the_moment_it_first_happened():
+    ticks = iter([100.0, 104.5, 110.0, 112.0, 120.0, 125.0])
+    book = RequestBook(clock=lambda: next(ticks))
+    r = make(book)
+    run(book, r.id, ("eastside", "alarm_on"), ("eastside", "call"), ("eastside", "hang_up"), ("eastside", "call"), ("lakeside", "answer"))
+    # The alarm came back after they hung up, but it first rang at 104.5.
+    assert r.public()["times"] == {"sent": 100000, "alarm_on": 104500, "calling": 110000, "talking": 125000}
+
+
+def test_a_refused_step_leaves_no_time():
+    book = RequestBook()
+    r = make(book)
+    with pytest.raises(NotAllowed):
+        book.apply(r.id, "lakeside", "alarm_on")
+    assert list(r.public()["times"]) == ["sent"]
