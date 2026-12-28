@@ -1,8 +1,28 @@
-# Blood in an emergency
+# Vision Blood
 
-When a hospital runs out of a blood group, someone starts phoning around. Here, one press makes the hospital's agent ask the agents of every other hospital, blood bank and the blood register at once. The nearest place that has the blood gets a red alarm on its screen, calls the hospital by voice, and sends it.
+**Every hospital and every blood bank has an agent, and those agents talk to each other to find blood fast.**
 
-Every place, name, phone number and stock count is made up.
+When a hospital runs out of a blood group, someone starts phoning around. With Vision Blood, one press makes the hospital's agent ask the agents of every other hospital, blood bank and the blood register at once. The nearest place that has the blood gets a red alarm on its screen, calls the hospital by voice, and sends it.
+
+<!-- pictures -->
+
+## Try it
+
+Open **https://vision-blood-lakeside.vercel.app** on a computer. No account and no key are needed.
+
+1. Press **Connect a phone** and open Eastside Blood Bank on your phone, or in a second window. Press **Start shift** there.
+2. Back on Lakeside, press **Find blood now**.
+3. Eastside's screen turns red. Press **Call**, and answer on Lakeside.
+
+| Site | Address |
+|---|---|
+| Lakeside Hospital | https://vision-blood-lakeside.vercel.app |
+| Northgate Hospital | https://vision-blood-northgate.vercel.app |
+| Eastside Blood Bank | https://vision-blood-eastside.vercel.app |
+| Riverside Blood Bank | https://vision-blood-riverside.vercel.app |
+| National Blood Register | https://vision-blood-register.vercel.app |
+
+Every place, name, phone number and stock count is made up. This is a demonstration, not a medical service.
 
 ## How it works
 
@@ -52,6 +72,10 @@ cd web && npm test
 cd switchboard && uv run pytest
 ```
 
-## Credits
+## Licence
 
-The runtime in `web/toolkit/` is from the organisers' repository, under Apache 2.0. City models: KayKit City Builder Bits by Kay Lousberg, CC0. Icons: Lucide. Font: Barlow.
+[MIT](LICENSE), except for these parts, which keep their own licences:
+
+- `web/toolkit/`: the runtime and build scripts from the [open agentic web](https://github.com/cognizant-ai-labs/agentic-web) repository, Apache 2.0 ([text](web/toolkit/LICENSE)).
+- City models: KayKit City Builder Bits by Kay Lousberg, CC0.
+- Icons: Lucide, ISC. Font: Barlow, SIL Open Font License.
