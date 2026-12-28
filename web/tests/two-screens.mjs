@@ -35,7 +35,7 @@ try {
   await press(phone, "Start shift");
   await title(phone, "You are on shift");
   await press(laptop, "Back");
-  await laptop.waitForTimeout(1500);
+  await laptop.waitForTimeout(10_000); // a shift starts long before an emergency, and the voice is made ready in its first seconds
   await press(laptop, "Find blood now");
   const pressed = Date.now();
   await title(phone, /needed now/);
