@@ -51,6 +51,16 @@ export function useRinging(on: boolean, tones: () => void, everyMs: number) {
 export const phoneRings = () => { beep(523, 0.35, 0, 0.3); beep(659, 0.35, 0.18, 0.3); beep(523, 0.35, 0.6, 0.3); beep(659, 0.35, 0.78, 0.3); };
 export const otherEndRings = () => { beep(425, 0.9, 0, 0.12); };
 
+/** The first call after Chrome starts can freeze the page for seconds while it looks for its voice and video parts.
+ *  So that happens at a calm moment, once the screen is painted, and the real call then connects at once. */
+export function useVoiceReady(calm: boolean) {
+  useEffect(() => {
+    if (!calm || !window.RTCPeerConnection) return;
+    const painted = setTimeout(() => new RTCPeerConnection().close(), 500);
+    return () => clearTimeout(painted);
+  }, [calm]);
+}
+
 /** The voice of a request while its two sides are talking, otherwise nothing. */
 export function useCall(line: Line | null, request: BloodRequest | undefined, side: "desk" | "hospital"): { call: Call; now: CallNow } | null {
   const id = request?.state === "talking" ? request.id : undefined;

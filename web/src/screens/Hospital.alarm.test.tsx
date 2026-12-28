@@ -316,3 +316,15 @@ test("cancelling without a connection is finished when it is back", async () => 
   room.step("r1", "cancelled");
   expect(screen.getByRole("button", { name: "Find blood now" })).toBeTruthy();
 });
+
+test("the voice is made ready while the other place is ringing, before it calls", async () => {
+  const made = vi.fn();
+  vi.stubGlobal("RTCPeerConnection", class { constructor() { made(); } close() {} });
+  await eastside();
+  await act(async () => { vi.advanceTimersByTime(1_000); });
+  expect(made).not.toHaveBeenCalled(); // telling them comes first
+  room.step("r1", "alarm_on");
+  await act(async () => { vi.advanceTimersByTime(1_000); });
+  expect(made).toHaveBeenCalledTimes(1);
+  vi.unstubAllGlobals();
+});

@@ -399,3 +399,15 @@ test("with two hospitals waiting, each alarm can be stopped on its own", async (
   await press("Stop the alarm");
   expect(send).toHaveBeenLastCalledWith("a1", "stop_alarm");
 });
+
+test("the voice is made ready when the shift starts, not when a hospital is waiting", async () => {
+  const made = vi.fn(), closed = vi.fn();
+  vi.stubGlobal("RTCPeerConnection", class { constructor() { made(); } close() { closed(); } });
+  open();
+  await new Promise((done) => setTimeout(done, 700));
+  expect(made).not.toHaveBeenCalled();
+  await press("Start shift");
+  await act(() => new Promise((done) => setTimeout(done, 700)));
+  expect([made.mock.calls.length, closed.mock.calls.length]).toEqual([1, 1]);
+  vi.unstubAllGlobals();
+});

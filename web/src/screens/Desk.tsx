@@ -6,7 +6,7 @@ import { beep, wakeSound } from "../city/sound";
 import { GROUPS, km, PLACES, type Group, type PlaceId } from "../data/places";
 import type { BloodRequest, Room, RoomNow, Step } from "../room/room";
 import { WORDS } from "../room/call";
-import { dial, Orb, otherEndRings, Panel, Pict, Said, useCall, useRinging, Voice } from "./panel";
+import { dial, Orb, otherEndRings, Panel, Pict, Said, useCall, useRinging, useVoiceReady, Voice } from "./panel";
 import { count, Flaps, minus, TypeIt, Words } from "./parts";
 import "./desk.css";
 
@@ -54,6 +54,7 @@ export function Desk({ site, room, readStock, report, readRegister, say, openCit
 
   useEffect(() => room?.on((next) => hear({ now: next })), [room]);
   useAwake(onShift);
+  useVoiceReady(onShift);
 
   const mine = now.requests.filter((r) => r.to === site);
   const waiting = mine.filter((r) => WAITING.includes(r.state));

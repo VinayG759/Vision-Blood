@@ -11,6 +11,7 @@ import { Connect, type ConnectProps } from "./Connect";
 import { Codes } from "./Codes";
 import { HospitalCall } from "./HospitalCall";
 import { Keys } from "./Keys";
+import { useVoiceReady } from "./panel";
 import { Band, count, Flaps, Mark, minus, TypeIt, Words, type Look } from "./parts";
 
 type Stage =
@@ -105,6 +106,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
   });
   const { request } = alarm, step = request?.state;
   const inCall = request && IN_CALL.includes(request.state);
+  useVoiceReady(step === "alarm_on");
 
   // The search took until the first place was told. The next places, if it does not call, come later in the story.
   useEffect(() => {
