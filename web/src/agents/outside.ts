@@ -132,7 +132,7 @@ async function bridgeAnswers(url: string): Promise<void> {
 }
 
 export interface OutsideReply {
-  /** The first 300 characters the site's agent wrote. */
+  /** Everything the site's agent wrote. */
   raw: string;
   status: "has" | "no" | "cannot_help" | "unclear" | "timed_out" | "failed";
   units?: number;
@@ -151,7 +151,7 @@ export interface OutsideEngine {
   runTurn(message: string): Promise<{ text: string }>;
 }
 
-interface TraceEvent { kind: string; phase: string; status?: string; peerOrigin?: string; responsePreview?: string; error?: string }
+interface TraceEvent { id?: string; parent?: string; text?: string; kind: string; phase: string; status?: string; peerOrigin?: string; responsePreview?: string; error?: string }
 
 export const MOST_LETTERS = 140;
 const GIVE_UP_MS = 60_000;
@@ -170,12 +170,16 @@ export async function askSite(engine: OutsideEngine, url: string, text: string, 
 
   let recorded = () => {};
   const done = new Promise<void>((resolve) => { recorded = resolve; });
+  // The engine tells what each agent wrote, under the call it belongs to, just before that call ends.
+  // The end of the call itself carries only the first 300 characters.
+  const written = new Map<string | undefined, string | undefined>();
   const hear = (e: Event) => {
     const event = (e as CustomEvent<TraceEvent>).detail;
+    if (event.kind === "agent_result") written.set(event.parent, event.text);
     if (event.peerOrigin !== host || event.phase !== "end") return;
     if (event.status === "error") reason = event.error ?? "";
     else if (event.kind === "remote_call" && !raw) {
-      raw = event.responsePreview ?? "";
+      raw = written.get(event.id) || event.responsePreview || "";
       seconds = (performance.now() - start) / 1000;
       onRaw(raw);
     }
