@@ -1,5 +1,6 @@
-import { Check, Clock, LoaderCircle, X } from "lucide-react";
-import { Fragment, type ReactNode } from "react";
+import { Check, Clock, Droplet, LoaderCircle, X } from "lucide-react";
+import { Fragment, useState, type FormEvent, type ReactNode } from "react";
+import { inWords } from "../agents/reply";
 import type { Group } from "../data/places";
 
 export const minus = (group: Group) => group.replace("-", "−");
@@ -25,6 +26,32 @@ export function Mark({ look, size = 32 }: { look: Look; size?: number }) {
   return <Icon size={size} strokeWidth={3} aria-hidden="true" className={look === "wait" ? "spin" : look === "old" ? "" : "draw"} />;
 }
 
+/** The product's name, and what every page must admit. */
+export function Foot() {
+  return <footer className="foot"><strong><Droplet size={18} aria-hidden="true" />Vision Blood</strong><span>Made-up places and stock</span></footer>;
+}
+
+/** Typed words go to this site's own agent, and its answer shows below. */
+export function TypeIt({ say, label, example }: { say: (words: string) => Promise<string>; label: string; example: string }) {
+  const [words, setWords] = useState("");
+  const [reply, setReply] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function send(e: FormEvent) {
+    e.preventDefault();
+    if (!words.trim() || busy) return;
+    setBusy(true);
+    setReply("Reading it…");
+    setReply(await say(words.trim()).then(inWords).catch((error: Error) => error.message));
+    setBusy(false);
+  }
+  return (
+    <form className="type" onSubmit={send}>
+      <label>{label}<input type="text" data-agent-check="input" value={words} onChange={(e) => setWords(e.target.value)} placeholder={example} enterKeyHint="send" autoComplete="off" /></label>
+      <p aria-live="polite">{reply}</p>
+    </form>
+  );
+}
+
 /** Option B: the city on top, one wide band below whose colour is the status. */
 export function Band({ tone, title, line, sub, middle, actions, below }: { tone: "plain" | "good" | "act"; title: ReactNode; line?: ReactNode; sub?: ReactNode; middle?: ReactNode; actions?: ReactNode; below?: ReactNode }) {
   return (
@@ -39,7 +66,7 @@ export function Band({ tone, title, line, sub, middle, actions, below }: { tone:
         {actions && <div className="actions">{actions}</div>}
       </div>
       {below}
-      <p className="foot">Made-up places and stock</p>
+      <Foot />
     </main>
   );
 }

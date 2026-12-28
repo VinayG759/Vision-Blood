@@ -59,6 +59,7 @@ test("one tap starts the shift: sound, vibration, screen awake, microphone", asy
   open();
   expect(title()).toBe("Start your shift");
   expect(screen.getByText("Made-up places and stock")).toBeTruthy();
+  expect(screen.getByText("Vision Blood")).toBeTruthy();
   await press("Start shift");
   expect(title()).toBe("You are on shift");
   expect(sound.wakeSound).toHaveBeenCalled();
@@ -66,6 +67,27 @@ test("one tap starts the shift: sound, vibration, screen awake, microphone", asy
   expect(wakeLock).toHaveBeenCalledWith("screen");
   expect(microphone).toHaveBeenCalledWith({ audio: true });
   expect(stopTrack).toHaveBeenCalled();
+});
+
+test.each([["before the shift", room], ["when no hospital is connected", null]])("a visitor can ask this site's own agent %s", async (when, theRoom) => {
+  say.mockResolvedValue("STOCK eastside O+ 8 0");
+  open("eastside", theRoom);
+  if (when !== "before the shift") await press("Start shift");
+  await user.type(screen.getByLabelText("Ask our agent"), "How much O+ do you have?{Enter}");
+  expect(say).toHaveBeenCalledWith("How much O+ do you have?");
+  expect(await screen.findByText("Eastside Blood Bank has 8 units of O+, counted just now.")).toBeTruthy();
+});
+
+test("nothing to type on while an alarm can ring", async () => {
+  await onShift();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  await tell(live([request()]));
+  expect(screen.queryByRole("textbox")).toBeNull();
+});
+
+test("a hospital's staff screen has no box: its agent is on the hospital's own page", () => {
+  open("northgate");
+  expect(screen.queryByRole("textbox")).toBeNull();
 });
 
 test("shows its own stock on shift, and a count that cannot be read is never a zero", async () => {

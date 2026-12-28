@@ -28,6 +28,7 @@ test("starts on AB negative, two units, and claims nothing about stock it has no
   expect(screen.getByRole("button", { name: "AB−", pressed: true })).toBeTruthy();
   expect(screen.queryByText(/You have/)).toBeNull();
   expect(screen.getByText("Made-up places and stock")).toBeTruthy();
+  expect(screen.getByText("Vision Blood")).toBeTruthy();
 });
 
 test("shows which sites are asked, and the exact question, before the press", async () => {

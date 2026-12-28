@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { beep, ring, stopRinging } from "../city/sound";
 import { Call, WORDS, type CallNow, type Line } from "../room/call";
 import type { BloodRequest } from "../room/room";
+import { Foot } from "./parts";
 import "./panel.css";
 
 // What the blood bank's screen and the hospital's side of the call share.
@@ -25,7 +26,7 @@ export function Panel({ tone = "plain", className = "", pict, title, line, sub, 
         {middle && <div className="middle">{middle}</div>}
         {actions && <div className="actions">{actions}</div>}
       </div>
-      <p className="foot">Made-up places and stock</p>
+      <Foot />
     </main>
   );
 }

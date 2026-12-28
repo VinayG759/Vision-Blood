@@ -1,5 +1,5 @@
 import { ArrowLeft, Globe, Hospital as HospitalIcon, KeyRound, Minus, Phone, Plus, RotateCcw, Smartphone, X } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Finder } from "../agents/finder";
 import { question, type Answer } from "../agents/reply";
 import type { City } from "../city/city";
@@ -11,7 +11,7 @@ import { Connect, type ConnectProps } from "./Connect";
 import { Codes } from "./Codes";
 import { HospitalCall } from "./HospitalCall";
 import { Keys } from "./Keys";
-import { Band, count, Flaps, Mark, minus, Words, type Look } from "./parts";
+import { Band, count, Flaps, Mark, minus, TypeIt, Words, type Look } from "./parts";
 
 type Stage =
   | { name: "ask" }
@@ -209,7 +209,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
           </>}
           actions={<>
             <button className="main" onClick={find}>Find blood now</button>
-            <TypeIt say={say} />
+            <TypeIt say={say} label="Or type it" example="We need 2 units of AB negative" />
           </>} />
       ) : stage.name === "asking" ? (
         <Band tone="plain" title={<><Words>{`Asking everyone for ${count(units)} of`}</Words><Flaps group={group} /></>} sub="One agent checks your storage while the other asks every place." middle={cards} />
@@ -323,26 +323,5 @@ function Phones({ places, home, answers, asked }: ListProps) {
         );
       })}
     </ul>
-  );
-}
-
-/** Words instead of buttons. The agent fills the form in; the person still checks it and presses. */
-function TypeIt({ say }: Pick<HospitalProps, "say">) {
-  const [words, setWords] = useState("");
-  const [reply, setReply] = useState("");
-  const [busy, setBusy] = useState(false);
-  async function send(e: FormEvent) {
-    e.preventDefault();
-    if (!words.trim() || busy) return;
-    setBusy(true);
-    setReply("Reading it…");
-    setReply(await say(words.trim()).catch((error: Error) => error.message));
-    setBusy(false);
-  }
-  return (
-    <form className="type" onSubmit={send}>
-      <label>Or type it<input type="text" data-agent-check="input" value={words} onChange={(e) => setWords(e.target.value)} placeholder="We need 2 units of AB negative" enterKeyHint="send" autoComplete="off" /></label>
-      <p aria-live="polite">{reply}</p>
-    </form>
   );
 }

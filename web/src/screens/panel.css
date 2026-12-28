@@ -1,8 +1,10 @@
 /* Option B's band when it is used for the alarm and the call: big pictures on a phone, the city on a computer. */
 .panel { flex: 1; justify-content: center; }
 .panel .row { flex: 1; min-height: 0; align-content: center; }
-.city ~ .panel { flex: none; }
-.city ~ .panel .row { min-height: 200px; }
+@media (min-width: 701px) {
+  .city ~ .panel { flex: none; }
+  .city ~ .panel .row { min-height: 200px; }
+}
 .city ~ .panel .pict, .city ~ .panel .orb { display: none; }
 .panel .sub { text-wrap: balance; }
 .panel .actions { flex: 0.74 1 240px; flex-direction: column; }
@@ -60,6 +62,8 @@
 @media (max-width: 700px) {
   .page:has(.panel) { overflow: clip; }
   .panel { padding-top: 0; }
+  .panel:not(:has(.actions)) { padding-bottom: 16px; }
+  .panel .pict { max-width: 18vh; max-height: 18vh; }
   .panel .row { display: contents; }
   .panel .head { gap: 16px; margin-top: auto; }
   .panel h1 { font-size: min(74px, 19vw); line-height: 0.95; }

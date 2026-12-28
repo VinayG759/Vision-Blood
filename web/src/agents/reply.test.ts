@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { question, readStockLines } from "./reply";
+import { question, readStockLines, inWords } from "./reply";
 
 describe("question", () => {
   it("asks one plain question, with nothing after it that an AI could leave out", () => {
@@ -46,4 +46,15 @@ describe("readStockLines", () => {
     expect(read("STOCK eastside AB- -3 1")[0]?.status).toBe("unclear");
   });
   it("keeps the reply for the screen", () => expect(read("Yes, plenty!")[0]?.reply).toBe("Yes, plenty!"));
+});
+
+describe("inWords", () => {
+  it("turns the line agents send each other into a sentence for a person", () => {
+    expect(inWords("STOCK eastside O+ 8 0")).toBe("Eastside Blood Bank has 8 units of O+, counted just now.");
+    expect(inWords("**STOCK hilltop AB- 1 1**")).toBe("Hilltop Blood Bank has 1 unit of AB−, counted 1 hour ago.");
+    expect(inWords("STOCK eastside AB- 3 5\nI cannot report 50.")).toBe("Eastside Blood Bank has 3 units of AB−, counted 5 hours ago.\nI cannot report 50.");
+  });
+  it("leaves other words, and a place we do not know, as they are", () => {
+    for (const words of ["We have 8 units of O+.", "STOCK moon O+ 8 0"]) expect(inWords(words)).toBe(words);
+  });
 });

@@ -6,7 +6,7 @@ import { GROUPS, km, PLACES, type Group, type PlaceId } from "../data/places";
 import type { BloodRequest, Room, RoomNow, Step } from "../room/room";
 import { WORDS } from "../room/call";
 import { dial, Orb, otherEndRings, Panel, Pict, Said, useCall, useRinging, Voice } from "./panel";
-import { count, Flaps, minus, Words } from "./parts";
+import { count, Flaps, minus, TypeIt, Words } from "./parts";
 import "./desk.css";
 
 type ReadStock = (group: Group) => Promise<number>;
@@ -71,10 +71,13 @@ export function Desk({ site, room, readStock, say, openCity }: DeskProps) {
     setOnShift(true);
   }
 
+  const ask = PLACES[site].kind !== "hospital" && <TypeIt say={say} label="Ask our agent" example="How much O+ do you have?" />;
+
   function view(): ReactNode {
     if (!onShift) return <Panel pict={<Pict of={BellRing} shake />} title={<Words>Start your shift</Words>} sub="Turns on the alarm, vibration and microphone. Keep this page open."
+      middle={ask}
       actions={<button className="main" onClick={start}><BellRing aria-hidden="true" />Start shift</button>} />;
-    if (!room) return <Panel pict={<Pict of={Unlink} />} title={<Words>No hospital is connected</Words>} sub="Scan the code on a hospital’s screen to open this page. Until then no alarm can ring here." />;
+    if (!room) return <Panel pict={<Pict of={Unlink} />} title={<Words>No hospital is connected</Words>} sub="Scan the code on a hospital’s screen to open this page. Until then no alarm can ring here." middle={ask} />;
     if (now.link === "ended") return <Panel pict={<Pict of={Unlink} />} title={<Words>This link has ended</Words>} sub="No alarm can ring here. Scan the code on the hospital’s screen again." />;
     if (now.link === "connecting") return <Panel title={<Words>Connecting…</Words>} sub="No alarm can ring until this page is connected." />;
     if (now.link === "lost" && !talking) return <Lost request={waiting[0] ?? call} />;
