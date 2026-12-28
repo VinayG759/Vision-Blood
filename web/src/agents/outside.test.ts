@@ -86,6 +86,19 @@ test("a site that is not about blood: it works, and we say so", async () => {
   expect(engine.said).toBe(`OUTSIDE: ${ASK}`);
 });
 
+test("shows the whole reply, and can read what comes after its first 300 characters", async () => {
+  const words = `${"We are a small shop. ".repeat(20)}We have 4 units.`;
+  const raw = vi.fn();
+  const engine = new FakeEngine(async (e) => {
+    e.tell({ kind: "agent_result", phase: "note", parent: "helper", text: "What a helper of that site said." });
+    e.tell({ kind: "agent_result", phase: "note", parent: "call", text: words });
+    e.tell({ id: "call", kind: "remote_call", phase: "end", status: "ok", peerOrigin: "bikes.example", responsePreview: words.slice(0, 300) });
+    e.record({ status: "has", units: 4, quote: "We have 4 units" });
+  });
+  expect(await askSite(engine, SITE, ASK, raw)).toMatchObject({ raw: words, status: "has", units: 4 });
+  expect(raw).toHaveBeenCalledWith(words);
+});
+
 test("allows this site and this question, once, and nothing else", async () => {
   await askSite(new FakeEngine(async (e) => {
     expect(await e.consent("eastside.example", ASK)).toBe("decline");
