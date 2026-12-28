@@ -4,7 +4,10 @@
 
 When a hospital runs out of a blood group, someone starts phoning around. With Vision Blood, one press makes the hospital's agent ask the agents of every other hospital, blood bank and the blood register at once. The nearest place that has the blood gets a red alarm on its screen, calls the hospital by voice, and sends it.
 
-<!-- pictures -->
+<p>
+  <img src="pictures/hospital.jpg" alt="The hospital's screen: Eastside is the nearest, 3 units of AB negative, 4 km away" height="330">
+  <img src="pictures/blood-bank-phone.jpg" alt="The blood bank's phone: AB negative needed now, with a button to call the hospital" height="330">
+</p>
 
 ## Try it
 
