@@ -33,8 +33,8 @@ class FakeRoom {
 }
 
 let tell: (e: FinderEvent) => void, room: FakeRoom, finder: any, city: Record<keyof City, ReturnType<typeof vi.fn>>;
-const show = async (openRoom: () => Promise<any> = async () => room) => {
-  render(<Hospital home="lakeside" finder={finder} openCity={async () => city as unknown as City} say={vi.fn()} addresses={ADDRESSES} newEngine={vi.fn()} openRoom={openRoom} visit={vi.fn()} />);
+const show = async (openRoom: () => Promise<any> = async () => room, joined: any = null) => {
+  render(<Hospital home="lakeside" finder={finder} openCity={async () => city as unknown as City} say={vi.fn()} addresses={ADDRESSES} newEngine={vi.fn()} openRoom={openRoom} visit={vi.fn()} joined={joined} />);
   await act(async () => {});
 };
 const has = (place: PlaceId, units: number) => tell({ type: "replied", answer: { place, status: "has", units, reply: "" } });
@@ -327,4 +327,18 @@ test("the voice is made ready while the other place is ringing, before it calls"
   await act(async () => { vi.advanceTimersByTime(1_000); });
   expect(made).toHaveBeenCalledTimes(1);
   vi.unstubAllGlobals();
+});
+
+test("going on to another site before this one has reconnected keeps the same room", async () => {
+  await show(() => new Promise(() => {}), room);
+  expect(screen.getByRole("link", { name: /Eastside Blood Bank/, hidden: true }).getAttribute("href")).toBe("https://e.test/?room=abcd1234&visit=v1");
+});
+
+test("a first visit has no other sites to go to until its room is there", async () => {
+  let arrive = (_: unknown) => {};
+  await show(() => new Promise((done) => { arrive = done; }));
+  expect(screen.queryByLabelText("All sites")).toBeNull();
+  expect(city.open).toHaveBeenLastCalledWith(null, expect.anything());
+  await act(async () => arrive(room));
+  expect(screen.getByRole("link", { name: /Eastside Blood Bank/, hidden: true }).getAttribute("href")).toBe("https://e.test/?room=abcd1234&visit=v1");
 });

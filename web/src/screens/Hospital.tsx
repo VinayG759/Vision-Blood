@@ -37,6 +37,8 @@ export interface HospitalProps {
   addresses: Partial<Record<PlaceId, string>>;
   /** This visitor's private room, where the other places' screens are told. The search never waits for it. */
   openRoom: () => Promise<RoomLine>;
+  /** The room this page's address names, known before it has connected. */
+  joined: RoomLine | null;
   /** A fresh engine to ask the visitor's own site. */
   newEngine: ConnectProps["newEngine"];
   /** Goes to another site. */
@@ -48,7 +50,7 @@ interface Need { group: Group; units: number }
 /** From here on the call panel has the screen. */
 const IN_CALL: Step[] = ["calling", "talking", "confirmed", "on_the_way", "collecting", "received", "not_needed"];
 
-export function Hospital({ home, finder, openCity, say, addresses, openRoom, newEngine, visit }: HospitalProps) {
+export function Hospital({ home, finder, openCity, say, addresses, openRoom, joined, newEngine, visit }: HospitalProps) {
   const me = PLACES[home];
   const [form, setForm] = useState<Need>({ group: "AB-", units: 2 });
   /** What was asked for. Nothing typed later can change it. */
@@ -85,7 +87,10 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
     return () => window.removeEventListener("fill-request", fill);
   }, []);
 
-  useBuildings(city, cityReady, stage.name === "ask", { here: home, addresses, room }, visit);
+  // Whoever goes on to another site takes the room along, so nobody leaves before there is one or it has failed.
+  const story = room ?? joined;
+  const free = stage.name === "ask" && (story !== null || room === null);
+  useBuildings(city, cityReady, free, { here: home, addresses, room: story }, visit);
 
   const reachRoom = () => { openRoom().then(setRoom, () => setRoom(null)); };
   useEffect(reachRoom, [openRoom]);
@@ -199,7 +204,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
     <div className="page">
       <div className="city" ref={host} />
       <header>
-        <SiteName here={home} addresses={addresses} room={room} free={stage.name === "ask"} />
+        <SiteName here={home} addresses={addresses} room={story} free={free} />
         {stage.name === "ask" && <nav className="tools" aria-label="Settings">
           {room && <button className="chip" aria-label="Connect a phone" onClick={() => setStage({ name: "phones", room })}><Smartphone size={19} aria-hidden="true" /><span>Connect a phone</span></button>}
           <button className="chip" aria-label="Connect your own site" onClick={() => setStage({ name: "connect" })}><Globe size={19} aria-hidden="true" /><span>Connect your site</span></button>
