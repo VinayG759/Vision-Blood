@@ -17,11 +17,7 @@ svg { flex: none; }
 .city canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: grab; }
 .no-3d canvas { display: none; }
 header { position: absolute; inset: 0 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 28px; color: #fff; }
-.where, .switch, .chip { min-height: 46px; display: flex; align-items: center; gap: 9px; border: 0; border-radius: 6px; padding: 0 16px; background: #0b1e2de6; color: #fff; font-weight: 700; }
-.switch { padding: 4px; gap: 4px; }
-.switch a { min-height: 38px; padding: 0 14px; display: flex; align-items: center; border-radius: 4px; }
-.switch a span { white-space: pre; }
-.switch a[aria-current] { background: #fff; color: var(--ink); }
+.where, .chip { min-height: 46px; display: flex; align-items: center; gap: 9px; border: 0; border-radius: 6px; padding: 0 16px; background: #0b1e2de6; color: #fff; font-weight: 700; }
 .tools { margin-left: auto; display: flex; gap: 8px; }
 .link { border: 0; background: none; text-decoration: underline; font-weight: 700; }
 .sub > [role="status"] { display: block; margin-bottom: 8px; }
@@ -38,12 +34,13 @@ header { position: absolute; inset: 0 0 auto; display: flex; justify-content: sp
 .label.near::after { bottom: -14px; }
 .label.you { background: var(--ink); color: #fff; }
 .label.you::after { border-top-color: var(--ink); }
+.label.over { z-index: 3; box-shadow: 0 0 0 4px #3aa6dd; }
 .label.hot { background: var(--red); color: #fff; }
 .label.hot::after { border-top-color: var(--red); }
 
 /* a short city has room for the names only */
 @container (max-height: 380px) {
-  .label:not(.near) { padding: 4px 9px; font-size: 0; }
+  .label:not(.near, .over) { padding: 4px 9px; font-size: 0; }
   .label:not(.near) b { font-size: 14px; }
 }
 
@@ -142,10 +139,7 @@ h1 { font: 700 clamp(44px, 4.5vw, 62px) / 1 var(--big); text-wrap: balance; }
   header { position: static; padding: 8px 20px; min-height: 62px; color: inherit; }
   .chip { padding: 0 12px; font-size: 16px; white-space: nowrap; }
   .where { background: none; color: inherit; padding: 0; font-size: 18px; }
-  .switch { flex: 1; background: #fff; color: var(--ink); }
-  .switch a { flex: 1; justify-content: center; font-size: 16px; }
-  .switch a span, .tools .chip span { display: none; }
-  .switch a[aria-current] { background: var(--ink); color: #fff; }
+  .tools .chip span { display: none; }
   .band { padding: 4px 20px 0; gap: 14px; }
   .row, .actions { display: contents; }
   h1 { font-size: 56px; }

@@ -8,7 +8,7 @@ import { along, bike, placePeople, pose, routeOf, trail, wh as wheels } from "./
 import { all, GREEN, guest, sites } from "./sites.js";
 import { beep } from "./sound.js";
 import { cam, moon, S } from "./stage.js";
-import { cars, cityM, cityX, thin } from "./town.js";
+import { cars, cityM, cityX, lamps, thin } from "./town.js";
 import { dum } from "./materials.js";
 
 const units = (n) => `${n} unit${n === 1 ? "" : "s"}`;
@@ -54,10 +54,45 @@ export function createCity(host) {
     host.append(p.lab);
   }
   function label(p, sub, look = "") {
+    p.said = { sub, look };
+    write(p);
+  }
+  function write(p) {
     const name = document.createElement("b");
     name.textContent = p === home ? `You, ${p.s}` : p.s;
-    p.lab.replaceChildren(name, sub);
-    p.lab.className = `label ${look}`;
+    p.lab.replaceChildren(name, p === over ? invite(p) : p.said.sub);
+    p.lab.className = `label ${p.said.look}${p === over ? " over" : ""}`;
+  }
+
+  /* pressing a building opens its site, while `doors` says so */
+  let doors = null, over = null;
+  const invite = (p) => (p === home ? "You are here" : doors.ids.includes(p.id) ? "Open its site" : "No website of its own");
+  const hit = new T.Box3(), ray = new T.Raycaster(), spot = new T.Vector2();
+  /** The place under the pointer: its name first, then its building, the nearest one to us. */
+  function under(e) {
+    if (!doors || !renderer) return null;
+    const X = e.offsetX, Y = e.offsetY;
+    const named = all.find((p) => p.at && Math.abs(X - p.at.x) < p.at.w && Y < p.at.y + 8 && Y > p.at.y - p.at.h);
+    if (named) return named;
+    ray.setFromCamera(spot.set((X / W) * 2 - 1, 1 - (Y / H) * 2), cam);
+    const far = (p) => {
+      hit.min.set(p.x - 4.2, 0, p.z - 4.4);
+      hit.max.set(p.x + 4.2, p.top, p.z + 3.6);
+      return ray.ray.intersectBox(hit, v) ? v.distanceTo(cam.position) : Infinity;
+    };
+    const near = all.map((p) => [far(p), p]).sort((a, b) => a[0] - b[0])[0];
+    return near[0] < Infinity ? near[1] : null;
+  }
+  function point(p) {
+    if (p === over) return;
+    const was = over;
+    over = p;
+    for (const q of [was, p]) {
+      if (!q) continue;
+      write(q);
+      if (q.who && ["idle", "wave"].includes(q.who.pose)) q.who.pose = q === over ? "wave" : "idle";
+    }
+    canvas.style.cursor = p && doors.ids.includes(p.id) && p !== home ? "pointer" : "";
   }
 
   /* camera: a shot is "what must be in view"; this works out the rest for any screen */
@@ -110,8 +145,8 @@ export function createCity(host) {
     goal.d = d;
   }
   const see = (places, p, y, pad = 0) => { shot = { places, p, y, pad }; solve(); };
-  /** A hospital starts with everyone it can ask. A blood bank only sees itself. */
-  const seeAll = () => (home.k === "hosp" ? see(all, 0.74, 0) : see([home], 0.42, 0.3, 3));
+  /** A hospital starts with everyone it can ask. A blood bank sees them too until its shift starts, then only itself. */
+  const seeAll = () => (home.k === "hosp" || doors ? see(all, 0.74, 0) : see([home], 0.42, 0.3, 3));
   let drawn = all;
   function drawGuest(on) {
     drawn = on ? [...all, guest] : all;
@@ -148,28 +183,42 @@ export function createCity(host) {
     fit();
   }
 
-  let drag = null;
-  canvas.onpointerdown = (e) => { drag = e.clientX; canvas.setPointerCapture(e.pointerId); };
+  const STILL_A_PRESS = 6;
+  let drag = null, from = null;
+  canvas.onpointerdown = (e) => { drag = e.clientX; from = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); };
   canvas.onpointermove = (e) => {
-    if (drag === null) return;
+    if (drag === null) return point(under(e));
     yaw = Math.max(-1, Math.min(1, yaw - (e.clientX - drag) * 0.004));
     drag = e.clientX;
     solve();
   };
-  canvas.onpointerup = canvas.onpointercancel = () => { drag = null; };
+  canvas.onpointercancel = () => { drag = null; };
+  canvas.onpointerleave = () => point(null);
+  canvas.onpointerup = (e) => {
+    drag = null;
+    if (Math.hypot(e.clientX - from[0], e.clientY - from[1]) > STILL_A_PRESS) return;
+    const p = under(e);
+    point(p); // a finger never hovers, so it sees the answer here
+    if (p && p !== home && doors.ids.includes(p.id)) doors.go(p.id);
+  };
 
   /* each frame */
   function drawPlace(p, t, dt, people, moving) {
-    const hot = p.alarm, near = p === best, live = hot || near || p === home, pulse = (t * 0.8) % 1;
+    const hot = p.alarm, near = p === best, live = hot || near || p === home || p === over, pulse = (t * 0.8) % 1;
     const ring = p.ring.material;
     ring.color.set(hot ? RED : near ? GREEN : p.has === true ? 0xa9f0c8 : p === home ? 0x8fd8ff : p.has === false ? 0x54697c : 0xffffff);
     p.ring.scale.setScalar(live && moving ? 1 + pulse * 0.45 : 1);
     ring.opacity = live ? 1 - (moving ? pulse * 0.85 : 0) : p.has === false ? 0.35 : 0.7;
     p.pad.material.color.copy(ring.color);
     p.pad.material.opacity = hot ? 0.45 : near ? 0.5 : p === home ? 0.3 : p.has === false ? 0.05 : 0.16;
+    p.up = (p.up ?? 0) + ((p === over ? 1 : 0) - (p.up ?? 0)) * (moving ? Math.min(1, dt * 10) : 1);
+    p.g.position.y = 0.22 + p.up * 0.9;
+    p.g.scale.setScalar(1 + p.up * 0.28);
     if (p.who) {
-      p.who.g.visible = p.who.sh.visible = people;
-      if (people) pose(p.who, moving ? t : 0, dt);
+      const out = people || p.up > 0.05; // seen from far away, its person only steps out to wave
+      p.who.g.visible = p.who.sh.visible = out;
+      p.who.g.scale.setScalar(1.3 * (1 + p.up * Math.max(0, view.d / 60 - 1)));
+      if (out) pose(p.who, moving ? t : 0, dt);
     }
     if (p.bags) {
       const size = (near ? 1.5 : 1) * Math.max(1, view.d / 100);
@@ -209,6 +258,7 @@ export function createCity(host) {
         }
         taken.push({ x, y, w, h });
       }
+      p.at = hidden ? null : { x, y, w, h };
       p.lab.style.opacity = hidden ? 0 : 1;
       p.lab.style.transform = `translate(${x}px,${y}px) translate(-50%,-100%)`;
     }
@@ -254,6 +304,7 @@ export function createCity(host) {
       const q = (((moving ? t * c.v : 0) + c.o) % 170) - 80;
       c.al ? c.c.position.set(q + 10, 0.05, c.ln) : c.c.position.set(c.ln, 0.05, q - 10);
     }
+    lamps.forEach((l, i) => l.material.color.set(!moving || Math.sin(t * 10 + i * Math.PI) > 0 ? 0x4aa8ff : 0x12324f));
     if (ride) drawRide(t, dt, moving);
     for (const id in lines) lines[id].tick(t, dt, view.d, !moving);
     renderer?.render(S, cam);
@@ -280,6 +331,11 @@ export function createCity(host) {
     setHome(id) {
       home = sites[id];
       city.reset();
+    },
+    open(ids, go) {
+      point(null);
+      doors = ids && { ids, go };
+      if (idle) seeAll();
     },
     need(group, n, index) {
       idle = false;

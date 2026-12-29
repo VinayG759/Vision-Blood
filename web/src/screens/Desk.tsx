@@ -7,6 +7,7 @@ import { GROUPS, km, PLACES, type Group, type PlaceId } from "../data/places";
 import type { BloodRequest, Room, RoomNow, Step } from "../room/room";
 import { WORDS } from "../room/call";
 import { dial, Orb, otherEndRings, Panel, Pict, Said, useCall, useRinging, useVoiceReady, Voice } from "./panel";
+import { SiteName, useBuildings, type SitesProps } from "./Sites";
 import { count, Flaps, minus, TypeIt, Words } from "./parts";
 import "./desk.css";
 
@@ -18,7 +19,7 @@ type Say = (words: string) => Promise<string>;
 export interface DeskProps {
   site: PlaceId;
   /** Null when the page was opened without a hospital's link: then no alarm can reach it. */
-  room: Pick<Room, "on" | "send" | "signal" | "onSignal" | "ice"> | null;
+  room: Pick<Room, "code" | "visit" | "on" | "send" | "signal" | "onSignal" | "ice"> | null;
   readStock: ReadStock;
   /** The bank's agent tells the register the new count, and returns the register's receipt. */
   report: Report;
@@ -26,7 +27,10 @@ export interface DeskProps {
   /** Gives words to this site's own agent and returns what it said. */
   say: Say;
   /** The city above the band on a computer. Phones never load it. */
-  openCity?: (host: HTMLElement) => Promise<City>;
+  openCity: (host: HTMLElement) => Promise<City>;
+  addresses: SitesProps["addresses"];
+  /** Goes to another site. */
+  visit: (link: string) => void;
 }
 
 const WAITING: Step[] = ["sent", "alarm_on"];
@@ -46,7 +50,7 @@ function hearing(was: Heard, heard: Hearing): Heard {
 
 const NOTHING: Heard = { now: { link: "connecting", requests: [], present: [] }, news: [] };
 
-export function Desk({ site, room, readStock, report, readRegister, say, openCity }: DeskProps) {
+export function Desk({ site, room, readStock, report, readRegister, say, openCity, addresses, visit }: DeskProps) {
   const [{ now, news }, hear] = useReducer(hearing, NOTHING);
   const [onShift, setOnShift] = useState(false);
   const lines = useRef(new Map<string, Promise<string>>());
@@ -55,6 +59,23 @@ export function Desk({ site, room, readStock, report, readRegister, say, openCit
   useEffect(() => room?.on((next) => hear({ now: next })), [room]);
   useAwake(onShift);
   useVoiceReady(onShift);
+
+  // On shift, leaving would silence the alarm. Without a hospital's link there is no alarm to silence.
+  const free = !onShift || !room || now.link === "ended";
+  const host = useRef<HTMLDivElement>(null);
+  const city = useRef<City | null>(null);
+  const [cityReady, setCityReady] = useState(false);
+  useEffect(() => {
+    let gone = false;
+    void openCity(host.current!).then((c) => {
+      if (gone) return c.destroy();
+      city.current = c;
+      c.setHome(site);
+      setCityReady(true);
+    });
+    return () => { gone = true; city.current?.destroy(); };
+  }, [site, openCity]);
+  useBuildings(city, cityReady, free, { here: site, addresses, room }, visit);
 
   const mine = now.requests.filter((r) => r.to === site);
   const waiting = mine.filter((r) => WAITING.includes(r.state));
@@ -129,11 +150,10 @@ export function Desk({ site, room, readStock, report, readRegister, say, openCit
       actions={<button className="quiet" onClick={() => setOnShift(false)}>End shift</button>} />;
   }
 
-  const Sign = site === "register" ? Landmark : Droplet;
   return (
     <div className="page desk">
-      {openCity && <CityView site={site} openCity={openCity} />}
-      <header><strong className="where"><Sign size={21} aria-hidden="true" />{PLACES[site].name}</strong></header>
+      <div className="city" ref={host} />
+      <header><SiteName here={site} addresses={addresses} room={room} free={free} /></header>
       {view()}
     </div>
   );
@@ -340,18 +360,4 @@ function StockCell({ group, after, readStock, onFail }: { group: Group; after: n
   const units = useStock(readStock, group);
   useEffect(() => { if (units === null) onFail(); }, [units]);
   return <li className={units === 0 ? "zero" : ""}><strong>{minus(group)}</strong>{units !== undefined && <span style={{ animationDelay: `${after}s` }}>{units ?? "?"}</span>}</li>;
-}
-
-function CityView({ site, openCity }: { site: PlaceId; openCity: NonNullable<DeskProps["openCity"]> }) {
-  const host = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    let gone = false, city: City | undefined;
-    void openCity(host.current!).then((c) => {
-      if (gone) return c.destroy();
-      city = c;
-      c.setHome(site);
-    });
-    return () => { gone = true; city?.destroy(); };
-  }, [site, openCity]);
-  return <div className="city" ref={host} />;
 }

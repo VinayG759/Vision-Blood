@@ -9,6 +9,8 @@ import { Desk, type DeskProps } from "./Desk";
 
 vi.mock("../city/sound", () => ({ wakeSound: vi.fn(), beep: vi.fn(), ring: vi.fn((tones: () => void) => tones()), stopRinging: vi.fn() }));
 
+const visit = vi.fn();
+const city = { setHome: vi.fn(), open: vi.fn(), destroy: vi.fn() };
 const user = userEvent.setup();
 const units: Record<string, number> = { "A+": 5, "A-": 2, "B+": 6, "B-": 1, "AB+": 4, "AB-": 3, "O+": 8, "O-": 0 };
 let report: ReturnType<typeof vi.fn>, readRegister: ReturnType<typeof vi.fn>;
@@ -16,6 +18,8 @@ let hear: (now: RoomNow) => void, send: ReturnType<typeof vi.fn>, say: ReturnTyp
 const live = (requests: BloodRequest[] = []): RoomNow => ({ link: "live", requests, present: ["eastside"] });
 let now: RoomNow, signals: any[], signal: (data: unknown) => Promise<void>;
 const room = {
+  code: "abcd1234",
+  visit: "v1",
   on(listener: (now: RoomNow) => void) { hear = listener; listener(now); return () => {}; },
   signal: (_id: string, data: any) => { signals.push(data); return true; },
   onSignal(listener: (id: string, data: unknown) => void) { signal = (data) => act(async () => { listener("a1", data); await new Promise((d) => setTimeout(d, 5)); }); return () => {}; },
@@ -33,7 +37,7 @@ const listing = (told: { place: string; group: string; units: number; minutesAgo
   Object.entries(units).map(([group, n]) => told.find((t) => t.place === place && t.group === group) ?? { place, group, units: n, minutesAgo: 360 }));
 
 function open(site: PlaceId = "eastside", theRoom: typeof room | null = room) {
-  render(<Desk site={site} room={theRoom as never} readStock={readStock as (g: Group) => Promise<number>} report={report as DeskProps["report"]} readRegister={readRegister as DeskProps["readRegister"]} say={say as (w: string) => Promise<string>} />);
+  render(<Desk site={site} room={theRoom as never} readStock={readStock as (g: Group) => Promise<number>} report={report as DeskProps["report"]} readRegister={readRegister as DeskProps["readRegister"]} say={say as (w: string) => Promise<string>} addresses={{ lakeside: "https://l.test", eastside: "https://e.test" }} visit={visit} openCity={async () => city as never} />);
 }
 async function onShift(...requests: BloodRequest[]) {
   now = live(requests);
@@ -410,4 +414,20 @@ test("the voice is made ready when the shift starts, not when a hospital is wait
   await act(() => new Promise((done) => setTimeout(done, 700)));
   expect([made.mock.calls.length, closed.mock.calls.length]).toEqual([1, 1]);
   vi.unstubAllGlobals();
+});
+
+test("other sites can be opened before the shift, in the same room, and never during it", async () => {
+  open();
+  await painted();
+  const lakeside = () => screen.queryByRole("link", { name: /Lakeside Hospital/, hidden: true });
+  expect(lakeside()!.getAttribute("href")).toBe("https://l.test/?room=abcd1234&visit=v1");
+  const [sites, go] = city.open.mock.lastCall!;
+  expect(sites).toEqual(["lakeside", "eastside"]);
+  go("lakeside");
+  expect(visit).toHaveBeenCalledWith("https://l.test/?room=abcd1234&visit=v1");
+  await press("Start shift");
+  expect(lakeside()).toBeNull();
+  expect(city.open).toHaveBeenLastCalledWith(null, expect.anything());
+  await press("End shift");
+  expect(lakeside()).toBeTruthy();
 });

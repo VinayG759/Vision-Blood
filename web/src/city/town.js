@@ -1,7 +1,7 @@
 // The city itself: streets, buildings, lamps and a little traffic. Models: KayKit City Builder Bits, CC0.
 import * as T from "three";
 import { CITY } from "./city-models.js";
-import { dum, mesh, rnd, tex } from "./materials.js";
+import { bake, box, C, dum, mesh, rnd, tex } from "./materials.js";
 import { all, guest, P } from "./sites.js";
 import { S } from "./stage.js";
 
@@ -169,3 +169,38 @@ export const cars = [];
     cars.push({ c, al, ln: ln * P + 5 + 1.05 * (al ? 1 : -1), o: rnd() * 140, v: 5 + rnd() * 3 });
   }
 });
+/* an ambulance on the street in front of the hospital: forward is +z, like the cars */
+export const lamps = [];
+{
+  const g = new T.Group(),
+    white = C(0xf7fafb),
+    blue = C(0x1d6f94),
+    dark = C(0x1a2026),
+    glass = C(0x9fdcf5, { basic: 1 }),
+    side = new T.Shape([[-2.1, 0.45], [2, 0.45], [2.1, 0.75], [2.05, 1.25], [1.35, 1.45], [0.85, 2.3], [0.55, 2.55], [-2.1, 2.55]].map((a) => new T.Vector2(...a))),
+    body = mesh(new T.ExtrudeGeometry(side, { depth: 1.5, bevelEnabled: true, bevelSize: 0.08, bevelThickness: 0.08, bevelSegments: 2 }), white, 0.75, 0, 0, g);
+  body.rotation.y = -Math.PI / 2;
+  for (const s of [-1, 1]) {
+    box(0.04, 0.32, 4, blue, s * 0.85, 1.02, -0.05, g);
+    box(0.04, 0.6, 0.75, glass, s * 0.85, 1.5, 0.62, g);
+    box(0.04, 0.55, 1.1, dark, s * 0.85, 1.6, -1.2, g);
+    for (const z of [-1.3, 1.3]) mesh(new T.CylinderGeometry(0.42, 0.42, 0.3, 18), dark, s * 0.72, 0.42, z, g).rotation.z = Math.PI / 2;
+    mesh(new T.SphereGeometry(0.13, 10, 8), C(0xfff1cf, { basic: 1 }), s * 0.55, 0.95, 2.14, g);
+  }
+  const screen = box(1.35, 0.95, 0.04, glass, 0, 1.42, 1.17, g);
+  screen.rotation.x = -0.53;
+  box(1.3, 0.12, 0.34, dark, 0, 2.62, 0.2, g);
+  bake(g);
+  for (const s of [-1, 1]) {
+    const lamp = new T.Mesh(new T.BoxGeometry(0.5, 0.24, 0.3), new T.MeshBasicMaterial({ color: 0x4aa8ff }));
+    lamp.position.set(s * 0.36, 2.84, 0.2);
+    g.add(lamp);
+    lamps.push(lamp);
+  }
+  g.scale.setScalar(1.7); // a little larger than life, to be seen from above
+  g.rotation.y = Math.PI / 2;
+  S.add(g);
+  const mine = P * 0 + 5 + 1.05; // the street that passes Lakeside
+  for (const c of cars) if (c.al && c.ln === mine) c.ln += P;
+  cars.push({ c: g, al: 1, ln: mine, o: 60, v: 9 });
+}

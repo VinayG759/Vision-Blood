@@ -8,14 +8,15 @@ import type { City } from "../city/city";
 import { Hospital } from "./Hospital";
 
 let tell: (e: FinderEvent) => void, finder: any, city: Record<keyof City, ReturnType<typeof vi.fn>>, say: Mock<(words: string) => Promise<string>>;
+const visit = vi.fn();
 const user = userEvent.setup();
 const ADDRESSES = { lakeside: "https://l.test", northgate: "https://n.test", eastside: "https://e.test", riverside: "https://r.test", register: "https://reg.test" };
 
 beforeEach(async () => {
   finder = { search: vi.fn(async (_g, _u, on) => { tell = (e) => act(() => on(e)); }), cancel: vi.fn(), next: vi.fn() };
-  city = Object.fromEntries(["setHome", "need", "ask", "reply", "highlight", "none", "ring", "talk", "ride", "guest", "reset", "destroy", "speed"].map((k) => [k, vi.fn()])) as typeof city;
+  city = Object.fromEntries(["setHome", "open", "need", "ask", "reply", "highlight", "none", "ring", "talk", "ride", "guest", "reset", "destroy", "speed"].map((k) => [k, vi.fn()])) as typeof city;
   say = vi.fn(async () => "I put 1 unit of B- in the request. Check it and press the button.");
-  render(<Hospital home="lakeside" finder={finder} openCity={async () => city as unknown as City} say={say} addresses={ADDRESSES} newEngine={vi.fn()} openRoom={() => new Promise(() => {})} />);
+  render(<Hospital home="lakeside" finder={finder} openCity={async () => city as unknown as City} say={say} addresses={ADDRESSES} newEngine={vi.fn()} openRoom={() => new Promise(() => {})} visit={visit} />);
   await act(async () => {});
 });
 afterEach(cleanup);
@@ -142,4 +143,24 @@ test("nobody is said to have none when some did not say so", async () => {
   for (const place of ["northgate", "riverside", "hilltop"] as const) tell(answer(place, "no"));
   tell({ type: "decided", decision: { state: "none" } });
   expect(screen.getByRole("heading").textContent).toContain("Nobody confirmed 2 units of");
+});
+
+test("every site is one press away from the hospital's name, in the same list everywhere", () => {
+  const list = within(screen.getByLabelText("All sites"));
+  expect(list.getAllByRole("link", { hidden: true }).map((a) => a.getAttribute("href"))).toEqual(["https://l.test/", "https://n.test/", "https://e.test/", "https://r.test/", "https://reg.test/"]);
+  expect(list.getByRole("link", { name: /Lakeside Hospital/, hidden: true }).getAttribute("aria-current")).toBe("page");
+  expect(list.getByRole("link", { name: /Eastside Blood Bank/, hidden: true }).textContent).toContain("4 km");
+});
+
+test("a building opens its site, but never while a request is running", async () => {
+  const [sites, go] = city.open.mock.lastCall!;
+  expect(sites).toEqual(["lakeside", "northgate", "eastside", "riverside", "register"]); // Hilltop has no website
+  go("eastside");
+  expect(visit).toHaveBeenCalledWith("https://e.test/");
+  await find();
+  expect(city.open).toHaveBeenLastCalledWith(null, expect.anything());
+  expect(screen.queryByLabelText("All sites")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Cancel request" }));
+  await user.click(screen.getByRole("button", { name: "Yes, cancel it" }));
+  expect(city.open.mock.lastCall![0]).toEqual(sites);
 });

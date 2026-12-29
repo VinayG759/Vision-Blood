@@ -1,4 +1,4 @@
-import { ArrowLeft, Globe, Hospital as HospitalIcon, KeyRound, Minus, Phone, Plus, RotateCcw, Smartphone, X } from "lucide-react";
+import { ArrowLeft, Globe, KeyRound, Minus, Phone, Plus, RotateCcw, Smartphone, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Finder } from "../agents/finder";
 import { question, type Answer } from "../agents/reply";
@@ -12,6 +12,7 @@ import { Codes } from "./Codes";
 import { HospitalCall } from "./HospitalCall";
 import { Keys } from "./Keys";
 import { useVoiceReady } from "./panel";
+import { SiteName, useBuildings } from "./Sites";
 import { Band, count, Flaps, Mark, minus, TypeIt, Words, type Look } from "./parts";
 
 type Stage =
@@ -38,6 +39,8 @@ export interface HospitalProps {
   openRoom: () => Promise<RoomLine>;
   /** A fresh engine to ask the visitor's own site. */
   newEngine: ConnectProps["newEngine"];
+  /** Goes to another site. */
+  visit: (link: string) => void;
 }
 
 const MOST_UNITS = 10; // as many as the server and the agents take
@@ -45,7 +48,7 @@ interface Need { group: Group; units: number }
 /** From here on the call panel has the screen. */
 const IN_CALL: Step[] = ["calling", "talking", "confirmed", "on_the_way", "collecting", "received", "not_needed"];
 
-export function Hospital({ home, finder, openCity, say, addresses, openRoom, newEngine }: HospitalProps) {
+export function Hospital({ home, finder, openCity, say, addresses, openRoom, newEngine, visit }: HospitalProps) {
   const me = PLACES[home];
   const [form, setForm] = useState<Need>({ group: "AB-", units: 2 });
   /** What was asked for. Nothing typed later can change it. */
@@ -63,6 +66,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
   const [room, setRoom] = useState<RoomLine | null>();
   const host = useRef<HTMLDivElement>(null);
   const city = useRef<City | null>(null);
+  const [cityReady, setCityReady] = useState(false);
 
   useEffect(() => {
     let gone = false;
@@ -70,6 +74,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
       if (gone) return c.destroy();
       city.current = c;
       c.setHome(home);
+      setCityReady(true);
     });
     return () => { gone = true; city.current?.destroy(); };
   }, [home, openCity]);
@@ -79,6 +84,8 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
     window.addEventListener("fill-request", fill);
     return () => window.removeEventListener("fill-request", fill);
   }, []);
+
+  useBuildings(city, cityReady, stage.name === "ask", { here: home, addresses, room }, visit);
 
   const reachRoom = () => { openRoom().then(setRoom, () => setRoom(null)); };
   useEffect(reachRoom, [openRoom]);
@@ -135,7 +142,6 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
 
   const others = (Object.keys(PLACES) as PlaceId[]).filter((id) => id !== home && id !== "register").sort((a, b) => km(home, a) - km(home, b));
   const sites = Object.entries(addresses) as [PlaceId, string][];
-  const hospitals = sites.filter(([id]) => PLACES[id]?.kind === "hospital");
 
   function find(wanted: Need) {
     wakeSound();
@@ -193,11 +199,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, new
     <div className="page">
       <div className="city" ref={host} />
       <header>
-        {stage.name === "ask" && hospitals.length > 1 ? (
-          <nav className="switch" aria-label="Which hospital is asking">
-            {hospitals.map(([id, url]) => <a key={id} href={room ? `${new URL("/", url)}?room=${room.code}&visit=${room.visit}` : url} aria-current={id === home ? "page" : undefined}>{PLACES[id].short}<span> Hospital</span></a>)}
-          </nav>
-        ) : <strong className="where"><HospitalIcon size={21} aria-hidden="true" />{me.name}</strong>}
+        <SiteName here={home} addresses={addresses} room={room} free={stage.name === "ask"} />
         {stage.name === "ask" && <nav className="tools" aria-label="Settings">
           {room && <button className="chip" aria-label="Connect a phone" onClick={() => setStage({ name: "phones", room })}><Smartphone size={19} aria-hidden="true" /><span>Connect a phone</span></button>}
           <button className="chip" aria-label="Connect your own site" onClick={() => setStage({ name: "connect" })}><Globe size={19} aria-hidden="true" /><span>Connect your site</span></button>

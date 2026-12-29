@@ -17,6 +17,8 @@ Open **https://vision-blood-lakeside.vercel.app** on a computer. No account and 
 2. Back on Lakeside, press **Find blood now**.
 3. Eastside's screen turns red. Press **Call**, and answer on Lakeside.
 
+Press a building in the city, or the name at the top left, to go to another site.
+
 | Site | Address |
 |---|---|
 | Lakeside Hospital | https://vision-blood-lakeside.vercel.app |

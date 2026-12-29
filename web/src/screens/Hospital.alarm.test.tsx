@@ -34,7 +34,7 @@ class FakeRoom {
 
 let tell: (e: FinderEvent) => void, room: FakeRoom, finder: any, city: Record<keyof City, ReturnType<typeof vi.fn>>;
 const show = async (openRoom: () => Promise<any> = async () => room) => {
-  render(<Hospital home="lakeside" finder={finder} openCity={async () => city as unknown as City} say={vi.fn()} addresses={ADDRESSES} newEngine={vi.fn()} openRoom={openRoom} />);
+  render(<Hospital home="lakeside" finder={finder} openCity={async () => city as unknown as City} say={vi.fn()} addresses={ADDRESSES} newEngine={vi.fn()} openRoom={openRoom} visit={vi.fn()} />);
   await act(async () => {});
 };
 const has = (place: PlaceId, units: number) => tell({ type: "replied", answer: { place, status: "has", units, reply: "" } });
@@ -53,7 +53,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   room = new FakeRoom();
   finder = { search: vi.fn(async (_g, _u, on) => { tell = (e) => act(() => on(e)); }), cancel: vi.fn(), next: vi.fn() };
-  city = Object.fromEntries(["setHome", "need", "ask", "reply", "highlight", "none", "ring", "talk", "ride", "guest", "reset", "destroy", "speed"].map((k) => [k, vi.fn()])) as typeof city;
+  city = Object.fromEntries(["setHome", "open", "need", "ask", "reply", "highlight", "none", "ring", "talk", "ride", "guest", "reset", "destroy", "speed"].map((k) => [k, vi.fn()])) as typeof city;
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 

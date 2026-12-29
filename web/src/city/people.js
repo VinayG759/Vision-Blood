@@ -109,6 +109,7 @@ export function person(o) {
 const POSE = {
   idle: { la: [0, 0.12], le: -0.25, ra: [0, -0.12], re: -0.25 },
   alarm: { la: [-2.7, 0.35], le: -0.35, ra: [-2.7, -0.35], re: -0.35 },
+  wave: { la: [0, 0.12], le: -0.25, ra: [-2.75, -0.3], re: -0.3 },
   phone: { la: [-0.5, 0.18], le: -1.1, ra: [-0.85, -0.75], re: -2.25 },
   ride: { la: [-1.05, 0.05], le: -0.35, ra: [-1.05, -0.05], re: -0.35 },
 };
@@ -122,6 +123,7 @@ export function pose(c, t, dt) {
   c.L.e.rotation.x = m("le", p.le);
   c.R.a.rotation.set(m("rx", p.ra[0]) - fl, 0, -m("rz", p.ra[1]));
   c.R.e.rotation.x = m("re", p.re);
+  c.R.e.rotation.z = m("rw", c.pose == "wave" ? 1 : 0) * Math.sin(t * 9) * 0.6;
   c.ph.visible = c.pose == "phone";
   if (c.pose == "ride") return;
   const j = c.pose == "alarm" ? Math.abs(Math.sin(t * 7)) : 0;
