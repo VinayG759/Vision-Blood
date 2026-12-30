@@ -22,6 +22,12 @@ describe("decide", () => {
   it("stops waiting when time is up", () => {
     expect(decide("lakeside", [has("riverside", 2)], ["eastside"], [], true)).toMatchObject({ place: "riverside" });
   });
+  it("says so when somebody nearer was not heard, so it may not be the nearest", () => {
+    const failed: Answer = { place: "eastside", status: "failed", units: 0, reply: "" };
+    expect(decide("lakeside", [has("riverside", 2)], ["eastside"], [], true)).toMatchObject({ place: "riverside", unheard: true });
+    expect(decide("lakeside", [has("riverside", 2), failed], [], [], false)).toMatchObject({ place: "riverside", unheard: true });
+    expect(decide("lakeside", [has("eastside", 3)], ["northgate"], [], true)).not.toHaveProperty("unheard"); // Northgate is farther
+  });
   it("does not wait for a farther place", () => {
     expect(decide("lakeside", [has("eastside", 3)], ["northgate"], [], false)).toMatchObject({ place: "eastside" });
   });

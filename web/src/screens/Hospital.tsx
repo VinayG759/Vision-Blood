@@ -24,7 +24,7 @@ type Stage =
   | { name: "asking" }
   | { name: "here"; units: number }
   /** `units` is what it said it has. A reloaded page no longer knows. */
-  | { name: "near"; place: PlaceId; units?: number }
+  | { name: "near"; place: PlaceId; units?: number; unheard?: true }
   | { name: "none" }
   | { name: "failed"; reason: string }
   | { name: "phones"; room: RoomLine }
@@ -211,8 +211,8 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
         city.current?.reset();
       }
       if (e.type === "decided" && e.decision.state === "found") {
-        did({ who: "finder", did: "chose", ok: true, words: PLACES[e.decision.place].short });
-        setStage({ name: "near", place: e.decision.place, units: e.decision.units });
+        did({ who: "finder", did: "chose", ok: true, words: PLACES[e.decision.place].short, unheard: e.decision.unheard });
+        setStage({ name: "near", place: e.decision.place, units: e.decision.units, unheard: e.decision.unheard });
         city.current?.highlight(e.decision.place, e.decision.units);
       }
     }, did, (e) => mine.hear(e));
@@ -293,7 +293,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
       ) : stage.name === "near" && request && inCall ? (
         <HospitalCall key={request.id} request={request} room={room!} have={stage.units} foundAfter={foundAfter} onDone={startOver} />
       ) : stage.name === "near" ? (
-        <Band tone="good" key={stage.place} title={<Words>{`${PLACES[stage.place].short} is the nearest`}</Words>} line={`${stage.units === undefined ? `You asked for ${wanted}` : `${count(stage.units)} of ${minus(group)}`}, ${km(home, stage.place)} km away`}
+        <Band tone="good" key={stage.place} title={<Words>{`${PLACES[stage.place].short} ${searched ? "is the nearest" : "has it"}${stage.unheard ? " that answered in time" : ""}`}</Words>} line={`${stage.units === undefined ? `You asked for ${wanted}` : `${count(stage.units)} of ${minus(group)}`}, ${km(home, stage.place)} km away`}
           sub={<><span role="status">{told(alarm.told, stage.place, searched, unanswered.at(-1))}</span><Call place={stage.place} /></>}
           middle={alarm.told === "nobody" && room ? <Codes sites={sites.filter(([id]) => id === toldFor(stage.place))} room={room} /> : cards} />
       ) : stage.name === "none" ? (

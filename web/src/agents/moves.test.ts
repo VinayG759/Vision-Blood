@@ -24,6 +24,7 @@ test("one sentence says what is happening, and never gives the AI or the agents 
   expect(say(at(3, "eastside", "asked"))).toBe("The finder asks every agent the same question at the same moment.");
   expect(say(at(4, "eastside", "checking"))).toBe("Each agent checks its own site’s database.");
   expect(say(at(7, "finder", "chose", { words: "Eastside", ok: true }))).toBe("Eastside is the nearest that has enough. Plain code picks it, not AI.");
+  expect(say(at(25, "finder", "chose", { words: "Riverside", ok: true, unheard: true }))).toBe("Riverside is the nearest that answered in time and has enough. Plain code picks it, not AI.");
   expect(say(at(9, "eastside", "told_staff", { words: "Call now." }))).toBe("Eastside’s alert agent wrote to its staff. The alarm and the call go through our own server, not from agent to agent.");
   expect(say(at(9, "eastside", "told_register", { words: "1 unit of AB−" }))).toBe("Eastside’s agent told the register its new count.");
 });

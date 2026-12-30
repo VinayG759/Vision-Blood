@@ -88,6 +88,13 @@ test("each place changes only when its own reply is in", async () => {
   expect(screen.getAllByRole("listitem").map((l) => l.textContent!.match(/\d+ km|Here/)![0])).toEqual(["Here", "4 km", "5 km", "6 km", "9 km"]);
 });
 
+test("a place is not called the nearest when somebody nearer did not answer in time", async () => {
+  await find();
+  tell(answer("riverside", "has", 2));
+  tell({ type: "decided", decision: { state: "found", place: "riverside", units: 2, km: 5, unheard: true } });
+  expect(screen.getByRole("heading", { name: "Riverside is the nearest that answered in time" })).toBeTruthy();
+});
+
 test("the nearest place is announced with its number", async () => {
   await find();
   tell(answer("eastside", "has", 3));

@@ -12,6 +12,8 @@ export interface Move {
   words?: string;
   /** For a reply: it has enough. For a choice: somebody was found. */
   ok?: boolean;
+  /** For a choice: somebody nearer did not answer in time. */
+  unheard?: boolean;
 }
 /** `at` is in milliseconds since the press. */
 export type StampedMove = Move & { at: number };
@@ -39,7 +41,7 @@ export function caption(home: PlaceId, moves: Move[]): string {
   const last = moves.at(-1);
   if (!last) return "Press Find blood now and watch what the agents really do.";
   const name = last.who === "finder" ? "" : called(last.who);
-  if (last.did === "chose") return last.ok ? `${last.words} is the nearest that has enough. Plain code picks it, not AI.` : last.words!;
+  if (last.did === "chose") return last.ok ? `${last.words} is the nearest that ${last.unheard ? "answered in time and " : ""}has enough. Plain code picks it, not AI.` : last.words!;
   if (last.did === "told_staff") return `${name}’s alert agent wrote to its staff. The alarm and the call go through our own server, not from agent to agent.`;
   if (last.did === "told_register") return `${name}’s agent told the register its new count.`;
   if (last.who === "finder" || last.who === home) return `${PLACES[home].short} has two agents. The finder asks the others, and the storage agent checks its own blood.`;
