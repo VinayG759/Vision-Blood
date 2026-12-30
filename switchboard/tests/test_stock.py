@@ -40,6 +40,23 @@ def test_every_place_starts_with_its_own_stock(database_urls):
     with_stock(database_urls, use)
 
 
+def test_two_units_of_every_group_are_somewhere():
+    """The page starts at 2 units, so no visitor's first press may end in "nobody has it"."""
+    missing = [group for group in SEED["eastside"]["stock"] if max(place["stock"][group] for place in SEED.values()) < 2]
+    assert missing == []
+
+
+def test_starting_again_brings_the_made_up_stock_up_to_date(database_urls):
+    async def use(stock):
+        db = await asyncpg.connect(database_urls["riverside"])
+        await db.execute("UPDATE stock SET units = 0 WHERE blood_group = 'A+'")
+        await db.close()
+        await stock.move("riverside", "visit-e", "r4", "A+", -1)
+        await stock.prepare("riverside")
+        assert (await units(stock, "riverside", "A+"), await units(stock, "riverside", "A+", "visit-e")) == (7, 6)
+    with_stock(database_urls, use)
+
+
 def test_one_place_cannot_open_another_places_database(database_urls):
     eastside, riverside = (database_urls[p] for p in ("eastside", "riverside"))
     other = eastside.rsplit("/", 1)[0] + "/" + riverside.rsplit("/", 1)[1]

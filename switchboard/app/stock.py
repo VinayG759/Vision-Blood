@@ -35,16 +35,17 @@ class Stock:
         return await self._pools[place]
 
     async def prepare(self, place: str) -> None:
-        """Creates missing tables and fills an empty database with the made-up records."""
+        """Creates missing tables, fills an empty database, and brings the made-up stock up to date with our list.
+        What visitors moved is kept apart from it, in stock_move."""
         seed = SEED[place]
         async with (await self._pool(place)).acquire() as db, db.transaction():
             await db.execute(SCHEMA)
-            if await db.fetchval("SELECT 1 FROM place"):
-                return
-            await db.execute("INSERT INTO place VALUES ($1, $2, $3, $4, $5, $6)", place, seed["name"], seed["kind"], seed["address"], seed["phone"], seed.get("beds"))
-            await db.executemany("INSERT INTO stock (blood_group, units) VALUES ($1, $2)", seed["stock"].items())
-            await db.executemany("INSERT INTO staff VALUES ($1, $2, $3)", seed["staff"])
-            await db.executemany("INSERT INTO equipment VALUES ($1, $2, $3)", seed["equipment"])
+            known = await db.fetchval("SELECT 1 FROM place")
+            if not known:
+                await db.execute("INSERT INTO place VALUES ($1, $2, $3, $4, $5, $6)", place, seed["name"], seed["kind"], seed["address"], seed["phone"], seed.get("beds"))
+                await db.executemany("INSERT INTO staff VALUES ($1, $2, $3)", seed["staff"])
+                await db.executemany("INSERT INTO equipment VALUES ($1, $2, $3)", seed["equipment"])
+            await db.executemany("INSERT INTO stock (blood_group, units) VALUES ($1, $2) ON CONFLICT (blood_group) DO UPDATE SET units = excluded.units", seed["stock"].items())
 
     async def read(self, place: str, group: str, visit: str = "") -> dict:
         try:

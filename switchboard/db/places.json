@@ -18,7 +18,7 @@
   },
   "riverside": {
     "name": "Riverside Blood Bank", "kind": "bank", "address": "3 River Walk", "phone": "000 555 0163",
-    "stock": {"A+": 7, "A-": 3, "B+": 4, "B-": 0, "AB+": 2, "AB-": 2, "O+": 9, "O-": 1},
+    "stock": {"A+": 7, "A-": 3, "B+": 4, "B-": 3, "AB+": 2, "AB-": 2, "O+": 9, "O-": 3},
     "staff": [["Deepa Iyer", "Desk", true], ["Imran Khan", "Rider", true]], "equipment": []
   },
   "hilltop": {
