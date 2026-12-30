@@ -3,7 +3,7 @@ import type { Group, PlaceId } from "../data/places";
 import type { BloodRequest, Room, RoomNow, Step } from "./room";
 
 /** The parts of the room the hospital's screen uses. */
-export type RoomLine = Pick<Room, "code" | "visit" | "now" | "on" | "send" | "signal" | "onSignal" | "ice" | "requestBlood">;
+export type RoomLine = Pick<Room, "code" | "visit" | "now" | "on" | "send" | "signal" | "onSignal" | "onWire" | "ice" | "requestBlood">;
 
 export interface Alarm {
   request?: BloodRequest;

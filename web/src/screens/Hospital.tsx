@@ -1,7 +1,8 @@
 import { ArrowLeft, Globe, KeyRound, Minus, Phone, Plus, RotateCcw, Smartphone, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Finder } from "../agents/finder";
-import type { Move, StampedMove } from "../agents/moves";
+import { Recorder, type Entry } from "../agents/log";
+import type { Move, StampedMove, Who } from "../agents/moves";
 import { question, type Answer } from "../agents/reply";
 import type { City } from "../city/city";
 import { wakeSound } from "../city/sound";
@@ -12,6 +13,7 @@ import { Agents, ViewSwitch, type View } from "./Agents";
 import { Connect, type ConnectProps } from "./Connect";
 import { Codes } from "./Codes";
 import { HospitalCall } from "./HospitalCall";
+import { Log } from "./Log";
 import { Keys } from "./Keys";
 import { useVoiceReady } from "./panel";
 import { SiteName, useBuildings } from "./Sites";
@@ -69,6 +71,9 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
   const [view, setView] = useState<View>("city");
   const [moves, setMoves] = useState<StampedMove[]>([]);
   const did = (m: Move) => setMoves((all) => [...all, { ...m, at: Date.now() - (pressedAt.current ?? Date.now()) }]);
+  const recorder = useRef<Recorder>(undefined);
+  const [log, setLog] = useState<Entry[]>([]);
+  const [logOf, setLogOf] = useState<Who | null>(null); // whose requests the log shows, or everybody's
   const [foundAfter, setFoundAfter] = useState<number>();
   const [room, setRoom] = useState<RoomLine | null>();
   const host = useRef<HTMLDivElement>(null);
@@ -124,8 +129,9 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
   const { request } = alarm, step = request?.state;
   const inCall = request && IN_CALL.includes(request.state);
   const watchable = !cancelling && !["phones", "connect", "keys"].includes(stage.name);
-  const agentsShown = watchable && view === "agents";
-  useEffect(() => { if (cityReady) city.current!.rest(agentsShown); }, [cityReady, agentsShown]);
+  const covered = watchable && view !== "city";
+  useEffect(() => { if (cityReady) city.current!.rest(covered); }, [cityReady, covered]);
+  useEffect(() => room?.onWire((message) => recorder.current?.wire(message)), [room]);
 
   // The place that was told sends on what its own agent wrote. Nothing else is taken from it.
   useEffect(() => {
@@ -175,6 +181,8 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
     setUnanswered([]);
     pressedAt.current = Date.now();
     setMoves([]);
+    const mine = (recorder.current = new Recorder(home, addresses, pressedAt.current, (all) => { if (recorder.current === mine) setLog(all); }));
+    setLog([]);
     setFoundAfter(undefined);
     setStage({ name: "asking" });
     city.current?.reset();
@@ -207,7 +215,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
         setStage({ name: "near", place: e.decision.place, units: e.decision.units });
         city.current?.highlight(e.decision.place, e.decision.units);
       }
-    }, did);
+    }, did, (e) => mine.hear(e));
   }
 
   function startOver() {
@@ -215,6 +223,8 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
     setCancelling(null);
     setStage({ name: "ask" });
     setMoves([]);
+    recorder.current = undefined;
+    setLog([]);
     city.current?.reset();
   }
   const again = () => { finder.cancel(); find(need); };
@@ -227,11 +237,12 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
     <div className="page">
       <div className="stage">
         <div className="city" ref={host} />
-        {agentsShown && <Agents home={home} group={group} units={units} moves={moves} over={stage.name !== "asking"} addresses={addresses} />}
+        {covered && view === "agents" && <Agents home={home} group={group} units={units} moves={moves} over={stage.name !== "asking"} addresses={addresses} onAgent={(who) => { setLogOf(who); setView("log"); }} />}
+        {covered && view === "log" && <Log home={home} log={log} of={logOf} onAll={() => setLogOf(null)} addresses={addresses} />}
       </div>
       <header>
         <SiteName here={home} addresses={addresses} room={story} free={free} />
-        {watchable && <ViewSwitch view={view} onView={setView} />}
+        {watchable && <ViewSwitch view={view} onView={(to) => { setLogOf(null); setView(to); }} />}
         {stage.name === "ask" && <nav className="tools" aria-label="Settings">
           {room && <button className="chip" aria-label="Connect a phone" onClick={() => setStage({ name: "phones", room })}><Smartphone size={19} aria-hidden="true" /><span>Connect a phone</span></button>}
           <button className="chip" aria-label="Connect your own site" onClick={() => setStage({ name: "connect" })}><Globe size={19} aria-hidden="true" /><span>Connect your site</span></button>

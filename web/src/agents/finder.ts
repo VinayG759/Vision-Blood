@@ -1,5 +1,6 @@
 import { answersFor, type Group, type PlaceId } from "../data/places";
 import { decide, type Decision } from "./decide";
+import type { EngineEvent } from "./log";
 import type { Did, Move } from "./moves";
 import { question, stockLine, readStockLines, type Answer } from "./reply";
 
@@ -15,8 +16,6 @@ export interface FinderEngine {
   onConsent: ((ask: { peerOrigin: string; requestText: string }) => Promise<"allow" | "decline">) | null;
   runTurn(message: string): Promise<{ text: string }>;
 }
-
-interface TraceEvent { kind: string; phase: string; status?: string; origin?: string; peerOrigin?: string; responsePreview?: string; tool?: string; resultPreview?: string }
 
 const DECIDE_AFTER_MS = 25_000;
 const CHECKS = { "tool start website_check_stock": "checking", "tool end website_check_stock": "counted" };
@@ -47,7 +46,7 @@ class Search {
     const notYetAsked = new Set(this.sites.keys());
     // One press agreed to these sites, this question, once each. Everything else is refused.
     engine.onConsent = async ({ peerOrigin, requestText }) => (requestText === agreed && notYetAsked.delete(peerOrigin) ? "allow" : "decline");
-    engine.trace.addEventListener("event", (e) => this.hear((e as CustomEvent<TraceEvent>).detail));
+    engine.trace.addEventListener("event", (e) => this.hear((e as CustomEvent<EngineEvent>).detail));
     await engine.runTurn(`FIND: ${agreed}`).catch((e: Error) => { this.reason = e.message; });
     for (const site of this.sites.values()) if (!this.answers.has(answersFor(site))) this.record(silent(answersFor(site)));
     this.settle();
@@ -58,7 +57,7 @@ class Search {
     if (this.over) return;
     engine.onConsent = async () => "decline";
     engine.trace.addEventListener("event", (event) => {
-      const e = (event as CustomEvent<TraceEvent>).detail;
+      const e = (event as CustomEvent<EngineEvent>).detail;
       this.showOwn(e);
       if (e.kind !== "tool" || e.phase !== "end" || e.tool !== "storage_agent") return;
       this.recordOwn(e.status === "error" ? silent(this.home) : readStockLines(this.home, this.group, this.units, e.resultPreview ?? "")[0]!);
@@ -68,7 +67,7 @@ class Search {
   }
 
   /** Tells the Agents view what the engine says an agent is doing. The search itself does not depend on it. */
-  private show(e: TraceEvent): void {
+  private show(e: EngineEvent): void {
     if (this.over) return;
     const peer = this.sites.get(e.peerOrigin ?? e.origin ?? "");
     const step = `${e.kind} ${e.phase} ${e.tool ?? ""}`.trim();
@@ -77,7 +76,7 @@ class Search {
     if (peer && did) this.onMove({ who: peer, did });
   }
 
-  private showOwn(e: TraceEvent): void {
+  private showOwn(e: EngineEvent): void {
     const did = ({ "tool start storage_agent": "asked", ...CHECKS } as Record<string, Did>)[`${e.kind} ${e.phase} ${e.tool ?? ""}`];
     if (did && !this.over) this.onMove({ who: this.home, did });
   }
@@ -86,7 +85,7 @@ class Search {
     this.onMove(status === "failed" ? { who, did: "silent" } : { who, did: "replied", ok: status === "has", words: stockLine(reply) });
   }
 
-  private hear(e: TraceEvent): void {
+  private hear(e: EngineEvent): void {
     this.show(e);
     const site = e.kind === "remote_call" && this.sites.get(e.peerOrigin ?? "");
     if (this.over || !site) return;
@@ -158,11 +157,12 @@ export class Finder {
     this.sites = new Map(Object.entries(addresses).filter(([site]) => site !== home).map(([site, url]) => [new URL(url).host, site as PlaceId]));
   }
 
-  async search(group: Group, units: number, on: (e: FinderEvent) => void, onMove: (m: Move) => void = () => {}): Promise<void> {
+  async search(group: Group, units: number, on: (e: FinderEvent) => void, onMove: (m: Move) => void = () => {}, onEvent: (e: EngineEvent) => void = () => {}): Promise<void> {
     if (this.current) return;
     const search = (this.current = new Search(this.home, this.sites, group, units, on, onMove));
     try {
       const [others, own] = await Promise.all([this.makeEngine(), this.makeEngine()]);
+      for (const { trace } of [others, own]) trace.addEventListener("event", (e) => onEvent((e as CustomEvent<EngineEvent>).detail));
       await Promise.all([search.askOthers(others), search.checkOwn(own)]);
     } catch (e) {
       if (!search.over) on({ type: "failed", reason: (e as Error).message });

@@ -146,3 +146,30 @@ test("without relay addresses there is still a direct call, and the next one ask
   vi.stubGlobal("fetch", async () => Response.json({ iceServers: [{ urls: "stun:x" }] }));
   expect(await room.ice()).toEqual([{ urls: "stun:x" }]);
 });
+
+test("the log hears what goes to and comes from the switchboard, but not the room's code or the call set-up", async () => {
+  const seen: any[] = [];
+  room.onWire((message) => seen.push(message));
+  vi.stubGlobal("fetch", async () => Response.json({ id: "a1", state: "sent", screen_open: true }));
+  FakeSocket.last.hears(state());
+  await room.requestBlood("eastside", "eastside", "AB-", 2);
+  FakeSocket.last.hears(state(request));
+  FakeSocket.last.hears(state(request)); // nothing new
+  FakeSocket.last.hears(state({ ...request, state: "alarm_on" }));
+  room.signal("a1", { sdp: "network addresses" });
+  FakeSocket.last.hears({ type: "signal", id: "a1", data: { sdp: "network addresses" } });
+  FakeSocket.last.hears({ type: "signal", id: "a1", data: { type: "agent", did: "told_staff", words: "Please call now." } });
+  room.send("a1", "answer");
+  expect(seen.map((m) => [m.what, m.result, m.ok, m.peer])).toEqual([
+    ["POST /api/rooms/…/requests", "sent", true, "eastside"], ["WebSocket: state", "sent", true, "eastside"], ["WebSocket: state", "alarm_on", true, "eastside"],
+    ["WebSocket: told_staff", "Please call now.", true, "eastside"], ["WebSocket: event", "answer", true, "eastside"]]);
+  expect(JSON.stringify(seen)).not.toMatch(/code1234|visit99|network addresses/);
+});
+
+test("a request the switchboard refuses is in the log too", async () => {
+  const seen: any[] = [];
+  room.onWire((message) => seen.push(message));
+  vi.stubGlobal("fetch", async () => Response.json({ detail: "Too many requests." }, { status: 429 }));
+  await expect(room.requestBlood("eastside", "eastside", "AB-", 2)).rejects.toThrow();
+  expect(seen).toMatchObject([{ ok: false, result: "Too many requests.", got: { error: "Too many requests." } }]);
+});

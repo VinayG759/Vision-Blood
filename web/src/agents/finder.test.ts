@@ -243,6 +243,14 @@ describe("what the agents do, for the Agents view", () => {
       "eastside asked", "eastside silent",
     ]);
   });
+  test("the log gets every event of both agents", async () => {
+    const heard: string[] = [];
+    void finder.search("AB-", 2, () => {}, undefined, (e) => heard.push(e.kind));
+    await settle();
+    engine.emit({ kind: "model_call", phase: "start", id: "1" });
+    own.emit({ kind: "tool", phase: "start", id: "2" });
+    expect(heard).toEqual(["model_call", "tool"]);
+  });
   test("a cancelled search adds nothing more", async () => {
     const moves: unknown[] = [];
     void finder.search("AB-", 2, () => {}, (m) => moves.push(m));

@@ -1,0 +1,63 @@
+/* The log lies over the city like the agents view, and needs more room for its rows. */
+.stage:has(.log) { min-height: max(372px, 56vh); }
+.log { gap: 6px; }
+.log-bar { min-height: 42px; display: flex; align-items: center; gap: 8px 18px; }
+.log-bar p { flex: 1; font-size: 15px; color: #c6d6e3; }
+.log-bar p strong { margin-left: 10px; color: #fff; font: 700 23px/1 var(--big); font-variant-numeric: tabular-nums; }
+.log-bar p strong:first-child { margin-left: 0; }
+.log .failed { color: #ffd27a; }
+.kinds { display: flex; gap: 6px; }
+.kinds button, .log-of button, .log-of a, .save { min-height: 38px; padding: 0 12px; display: inline-flex; align-items: center; gap: 7px; border: 0; border-radius: 6px; background: #0b1e2d; color: #fff; font-size: 15px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.kinds button[aria-pressed="true"] { background: #fff; color: var(--ink); }
+.log-of { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 700; }
+.log-of span { margin-right: 8px; }
+.log-none { padding: 26px 0; font-size: 19px; font-weight: 600; }
+.log ol { flex: 1; min-height: 0; margin: 0; padding: 0; overflow: auto; list-style: none; border-radius: 6px; background: #0f2132; scrollbar-color: #3d566c transparent; }
+.log li { border-bottom: 1px solid #20374b; animation: logRow 0.3s cubic-bezier(0.2, 0.9, 0.3, 1) backwards; }
+@keyframes logRow { from { opacity: 0; transform: translateX(-10px); } }
+.log-row { width: 100%; min-height: 36px; padding: 5px 12px 5px 10px; display: grid; grid-template-columns: 16px 46px minmax(200px, 1.75fr) minmax(150px, 1.4fr) minmax(130px, 1.25fr) 17px 52px minmax(60px, 0.55fr); align-items: center; gap: 10px; border: 0; background: none; color: #fff; font-size: 15px; text-align: left; }
+.log-row:not(:disabled):hover { transform: none; background: #1b3247; }
+.log-row > span, .log-row > code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log-row time, .took { color: #9fb6c8; font-variant-numeric: tabular-nums; }
+.took { text-align: right; }
+.turn { padding: 0; color: #9fb6c8; transition: transform 0.18s; }
+[aria-expanded="true"] .turn { transform: rotate(90deg); }
+.log-row .who svg { padding: 0; vertical-align: -3px; }
+.log-row .who .to { margin: 0 6px; vertical-align: -2px; color: #9fb6c8; }
+.who .kind { margin-right: 9px; }
+.log code, .log pre { font: 500 14px/1.45 ui-monospace, Consolas, monospace; }
+.log .what { color: #c6d6e3; }
+.log .state { padding: 0; }
+.kind.of-agent, .span.of-agent { color: #8fd8ff; }
+.kind.of-ai, .span.of-ai { color: #c9b8ff; }
+.kind.of-database, .span.of-database { color: #7fe0ae; }
+.kind.of-server, .span.of-server { color: #ffffff; }
+.log .state { color: #7fe0ae; }
+.log .waiting .state { color: #9fb6c8; animation: turning 0.9s linear infinite; }
+.log .failed .state, .log .failed .result { color: #ffd27a; }
+@keyframes turning { to { transform: rotate(360deg); } }
+.log-row .span { position: relative; overflow: hidden; height: 8px; border-radius: 4px; background: #20374b; }
+.span i { position: absolute; top: 0; bottom: 0; min-width: 3px; border-radius: 4px; background: currentColor; transition: left 0.3s, width 0.3s; }
+.log .waiting .span i { opacity: 0.45; }
+.log-data { padding: 4px 14px 14px 36px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.log-data > div { min-width: 0; }
+.log-data strong { font-size: 15px; }
+.log-data pre { max-height: 300px; margin: 4px 0 0; padding: 12px; overflow: auto; border-radius: 6px; background: #081520; color: #d7ecf6; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+@media (max-width: 1150px) {
+  .log-bar { flex-wrap: wrap; }
+  .log-bar p { flex-basis: 100%; }
+  .kinds { flex: 1; }
+  .log-row { grid-template-columns: 16px 46px minmax(0, 1.4fr) minmax(0, 1fr) 17px 52px; }
+  .log-row .what, .log-row .span { display: none; }
+}
+@media (max-width: 700px) {
+  .stage:has(.log) { min-height: 0; }
+  .kinds { flex-wrap: wrap; }
+  .log ol { max-height: 60vh; }
+  .log-row { grid-template-columns: 46px minmax(0, 1fr) 17px 52px; gap: 4px 8px; }
+  .log-row .turn { display: none; }
+  .log-row .who { white-space: normal; }
+  .log-row .result { grid-column: 2 / -1; grid-row: 2; }
+  .log-data { grid-template-columns: 1fr; padding-left: 14px; }
+}

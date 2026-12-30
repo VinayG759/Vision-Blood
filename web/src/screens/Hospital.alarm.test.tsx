@@ -30,6 +30,8 @@ class FakeRoom {
   signal() { return true; }
   signalled = (_id: string, _data: unknown) => {};
   onSignal(l: (id: string, data: unknown) => void) { this.signalled = l; return () => {}; }
+  wired = (_message: unknown) => {};
+  onWire(l: (message: any) => void) { this.wired = l; return () => {}; }
   async ice() { return []; }
 }
 
@@ -342,6 +344,13 @@ test("a first visit has no other sites to go to until its room is there", async 
   expect(city.open).toHaveBeenLastCalledWith(null, expect.anything());
   await act(async () => arrive(room));
   expect(screen.getByRole("link", { name: /Eastside Blood Bank/, hidden: true }).getAttribute("href")).toBe("https://e.test/?room=abcd1234&visit=v1");
+});
+
+test("the log shows what goes to our server and comes back", async () => {
+  await eastside();
+  act(() => room.wired({ what: "POST /api/rooms/…/requests", sent: { to: "eastside" }, got: { state: "sent" }, ok: true, result: "sent", took: 80, peer: "eastside" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Log" }));
+  expect(screen.getByRole("button", { name: /Lakeside’s page.*Our server.*POST \/api\/rooms/ })).toBeTruthy();
 });
 
 test("what the bank's agent tells its staff and the register is shown as it wrote it", async () => {

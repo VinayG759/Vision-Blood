@@ -1,5 +1,6 @@
 // Watches one emergency in the Agents view, on a laptop and a phone-size page, and takes a picture of each part.
 //   node tests/agents-view.mjs <folder> [address of Lakeside]
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "playwright-core";
 
@@ -44,11 +45,34 @@ try {
   await shot(laptop, "5-told-staff");
   await fits(laptop, "after");
   await lane(laptop, "Eastside").click();
-  await laptop.waitForTimeout(700);
-  await shot(laptop, "6-messages");
+  await laptop.getByText("Only Eastside’s agent").waitFor();
+  await laptop.waitForTimeout(500);
+  await shot(laptop, "6-one-agent");
   const manifest = await laptop.getByRole("link", { name: "Its public agent file" }).getAttribute("href");
   must((await laptop.request.get(manifest)).ok(), "the public agent file does not open");
-  await laptop.keyboard.press("Escape");
+  await press(laptop, "Show everyone");
+  await laptop.waitForTimeout(500);
+  await shot(laptop, "6-log");
+  must(await laptop.locator(".log li").count() >= 20, "the log misses requests");
+  must(await laptop.locator(".call").first().evaluate((e) => e.getBoundingClientRect().bottom <= innerHeight), "the log pushes the Call button off the screen");
+  await laptop.locator(".log-row", { hasText: "chat/completions" }).nth(1).click();
+  await laptop.locator(".log-data").scrollIntoViewIfNeeded();
+  await laptop.waitForTimeout(300);
+  await shot(laptop, "6-log-open");
+  await laptop.locator(".log-row[aria-expanded=true]").click();
+  const [file] = await Promise.all([laptop.waitForEvent("download"), press(laptop, "Download the log")]);
+  const text = await readFile(await file.path(), "utf8"), visit = new URL(laptop.url()).searchParams;
+  must(!text.includes(visit.get("visit")) && !text.includes(visit.get("room")) && !/authorization|bearer|api_?key/i.test(text), "something private is in the log");
+  must(JSON.parse(text).requests.filter((r) => r.kind === "ai").every((r) => r.sent.messages.length > 0 && r.state !== "failed"), "an AI request has no text");
+  await writeFile(path.join(out, "log.json"), text);
+  for (const [w, h] of [[1920, 1080], [1024, 768], [390, 844]]) {
+    await laptop.setViewportSize({ width: w, height: h });
+    await laptop.waitForTimeout(400);
+    await shot(laptop, `6-log-${w}`);
+    must(await laptop.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `the log is too wide at ${w}`);
+  }
+  await laptop.setViewportSize({ width: 1366, height: 768 });
+  await laptop.getByRole("tab", { name: "Agents" }).click();
   await press(laptop, "Watch again slowly");
   await laptop.locator(".lanes .asked").first().waitFor();
   await shot(laptop, "7-replay");
@@ -71,6 +95,12 @@ try {
   await lane(laptop, "Eastside").getByText("Told the register").waitFor();
   await laptop.waitForTimeout(600);
   await shot(laptop, "9-register");
+  await laptop.getByRole("tab", { name: "Log" }).click();
+  await laptop.locator(".log li", { hasText: "received" }).first().waitFor();
+  await laptop.locator(".log li", { hasText: "told_register" }).waitFor();
+  await laptop.locator(".log ol").evaluate((e) => e.scrollTo(0, e.scrollHeight));
+  await laptop.waitForTimeout(400);
+  await shot(laptop, "9-log-end");
   await laptop.getByRole("tab", { name: "City" }).click();
   await laptop.waitForTimeout(1200);
   await shot(laptop, "10-city-again");

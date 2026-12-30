@@ -3,18 +3,19 @@ import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi, type Mock } from "vitest";
 import type { FinderEvent } from "../agents/finder";
+import type { EngineEvent } from "../agents/log";
 import type { Move } from "../agents/moves";
 import { question, type Answer } from "../agents/reply";
 import type { City } from "../city/city";
 import { Hospital } from "./Hospital";
 
-let move: (m: Move) => void, tell: (e: FinderEvent) => void, finder: any, city: Record<keyof City, ReturnType<typeof vi.fn>>, say: Mock<(words: string) => Promise<string>>;
+let engine: (e: EngineEvent) => void, move: (m: Move) => void, tell: (e: FinderEvent) => void, finder: any, city: Record<keyof City, ReturnType<typeof vi.fn>>, say: Mock<(words: string) => Promise<string>>;
 const visit = vi.fn();
 const user = userEvent.setup();
 const ADDRESSES = { lakeside: "https://l.test", northgate: "https://n.test", eastside: "https://e.test", riverside: "https://r.test", register: "https://reg.test" };
 
 beforeEach(async () => {
-  finder = { search: vi.fn(async (_g, _u, on, onMove) => { tell = (e) => act(() => on(e)); move = (m) => act(() => onMove(m)); }), cancel: vi.fn(), next: vi.fn() };
+  finder = { search: vi.fn(async (_g, _u, on, onMove, onEvent) => { tell = (e) => act(() => on(e)); engine = (e) => act(() => onEvent(e)); move = (m) => act(() => onMove(m)); }), cancel: vi.fn(), next: vi.fn() };
   city = Object.fromEntries(["setHome", "open", "rest", "need", "ask", "reply", "highlight", "none", "ring", "talk", "ride", "guest", "reset", "destroy", "speed"].map((k) => [k, vi.fn()])) as typeof city;
   say = vi.fn(async () => "I put 1 unit of B- in the request. Check it and press the button.");
   render(<Hospital home="lakeside" finder={finder} openCity={async () => city as unknown as City} say={say} addresses={ADDRESSES} newEngine={vi.fn()} joined={null} openRoom={() => Promise.reject(new Error("no switchboard"))} visit={visit} />);
@@ -192,11 +193,46 @@ test("the agents view shows what each agent is really doing, and its exact messa
   move({ who: "riverside", did: "silent" });
   expect(lane("Eastside").textContent).toContain("3 units, counted just now");
   expect(lane("Riverside").textContent).toContain("No answer");
+});
+
+/** Eastside is asked, its agent asks the AI, and it answers. */
+async function asked() {
+  await find();
+  engine({ kind: "agent", phase: "start", id: "a1", origin: "l.test", agent: "blood_finder" });
+  engine({ kind: "remote_call", phase: "start", id: "c1", parent: "a1", origin: "l.test", peerOrigin: "e.test", requestPayload: { user_message: { text: question("AB-", 2) } } });
+  engine({ kind: "model_call", phase: "start", id: "m1", parent: "c1", origin: "e.test", model: "deepseek/x", endpoint: "https://ai.test/v1/chat/completions" });
+  engine({ kind: "model_call", phase: "end", id: "m1", status: "ok", durationMs: 900, usage: { prompt_tokens: 1300, completion_tokens: 40 } });
+  engine({ kind: "remote_call", phase: "end", id: "c1", status: "ok", durationMs: 2900, responsePreview: "STOCK eastside AB- 3 0" });
+}
+const logRow = (name: RegExp) => screen.getByRole("button", { name });
+
+test("the log lists every request with its answer, and a row opens to the exact data", async () => {
+  await user.click(screen.getByRole("tab", { name: "Log" }));
+  expect(screen.getByText(/^Press Find blood now. Every request/)).toBeTruthy();
+  expect(city.rest).toHaveBeenLastCalledWith(true);
+  await asked();
+  expect(screen.getByText("1,340")).toBeTruthy();
+  const row = logRow(/Lakeside’s finder.*Eastside’s agent.*STOCK eastside AB- 3 0/);
+  await user.click(row);
+  const data = within(row.closest("li")!);
+  expect(data.getByText("Sent").nextSibling!.textContent).toContain(question("AB-", 2));
+  expect(data.getByText("Answer").nextSibling!.textContent).toBe("STOCK eastside AB- 3 0");
+  await user.click(screen.getByRole("button", { name: "AI" }));
+  expect(screen.queryByRole("button", { name: /Lakeside’s finder/ })).toBeNull();
+  expect(logRow(/POST \/v1\/chat\/completions/)).toBeTruthy();
+});
+
+test("pressing an agent opens the log with only its own requests", async () => {
+  await user.click(agentsTab());
+  await asked();
+  engine({ kind: "remote_fetch", phase: "start", id: "f1", parent: "a1", origin: "l.test", peerOrigin: "r.test", url: "https://r.test/riverside_blood" });
   await user.click(lane("Eastside"));
-  const talk = within(screen.getByRole("dialog", { name: "Eastside’s agent" }));
-  expect(talk.getByText(question("AB-", 2))).toBeTruthy();
-  expect(talk.getByText("STOCK eastside AB- 3 0")).toBeTruthy();
-  expect(talk.getByRole("link").getAttribute("href")).toBe("https://e.test/agent-manifest.json");
+  expect(screen.getByRole("tab", { name: "Log" }).getAttribute("aria-selected")).toBe("true");
+  expect(screen.getByText("Only Eastside’s agent")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Its public agent file" }).getAttribute("href")).toBe("https://e.test/agent-manifest.json");
+  expect(screen.queryByText(/Riverside’s site/)).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Show everyone" }));
+  expect(logRow(/Riverside’s site/)).toBeTruthy();
 });
 
 test("a finished search can be watched again, slowly", async () => {

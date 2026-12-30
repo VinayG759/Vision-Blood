@@ -1,3 +1,4 @@
+import type { Wire } from "../agents/log";
 import type { Group, PlaceId } from "../data/places";
 
 export type Step = "sent" | "alarm_on" | "calling" | "talking" | "confirmed" | "on_the_way" | "collecting" | "received" | "moved_on" | "cancelled" | "not_needed";
@@ -34,6 +35,7 @@ export class Room {
   now: RoomNow = { link: "connecting", requests: [], present: [] };
   private listeners = new Set<(now: RoomNow) => void>();
   private signalled = new Set<(id: string, data: unknown) => void>();
+  private watchers = new Set<(message: Wire) => void>();
   private socket?: WebSocket;
   private retry?: ReturnType<typeof setTimeout>;
   private tries = 0;
@@ -60,13 +62,33 @@ export class Room {
     return () => { this.listeners.delete(listener); };
   }
 
-  requestBlood(to: PlaceId, forPlace: PlaceId, group: Group, units: number): Promise<{ id: string; state: Step; screen_open: boolean }> {
-    return post(`${this.server}/api/rooms/${this.code}/requests`, { from: this.site, to, for_place: forPlace, group, units });
+  async requestBlood(to: PlaceId, forPlace: PlaceId, group: Group, units: number): Promise<{ id: string; state: Step; screen_open: boolean }> {
+    const sent = { from: this.site, to, for_place: forPlace, group, units }, start = Date.now();
+    const note = (ok: boolean, result: string, got: unknown) => this.show({ what: "POST /api/rooms/…/requests", result, sent, got, ok, took: Date.now() - start, peer: to });
+    try {
+      const got = await post(`${this.server}/api/rooms/${this.code}/requests`, sent);
+      note(true, got.state, got);
+      return got;
+    } catch (e) {
+      note(false, (e as Error).message, { error: (e as Error).message });
+      throw e;
+    }
   }
+
+  /** What goes to and comes from the switchboard, for the Log. The room's code and the call set-up stay out of it. */
+  onWire(listener: (message: Wire) => void): () => void {
+    this.watchers.add(listener);
+    return () => { this.watchers.delete(listener); };
+  }
+
+  private toldAbout(id: string) { return this.now.requests.find((r) => r.id === id)?.to; }
+  private show(message: Wire) { this.watchers.forEach((listener) => listener(message)); }
 
   /** False when there is no connection: nothing was sent, and nothing is kept to send later. */
   send(id: string, event: StepEvent): boolean {
-    return this.pass({ type: "event", id, event });
+    const message = { type: "event", id, event }, ok = this.pass(message);
+    this.show({ what: "WebSocket: event", result: ok ? event : "Not connected", sent: message, ok, peer: this.toldAbout(id) });
+    return ok;
   }
 
   /** Call set-up for the other side of one request. The switchboard passes it on without reading or keeping it. */
@@ -101,6 +123,7 @@ export class Room {
     window.removeEventListener("online", this.connect);
     this.listeners.clear();
     this.signalled.clear();
+    this.watchers.clear();
     this.leave();
   }
 
@@ -120,8 +143,13 @@ export class Room {
   }
 
   private hear(message: { type: string; reason?: string; requests?: BloodRequest[]; present?: PlaceId[]; id?: string; data?: unknown }) {
-    if (message.type === "signal") this.signalled.forEach((listener) => listener(message.id!, message.data));
+    if (message.type === "signal") {
+      const { type, did, words } = (message.data ?? {}) as Record<string, unknown>;
+      if (type === "agent") this.show({ what: `WebSocket: ${did}`, result: String(words), got: { did, words }, ok: true, peer: this.toldAbout(message.id!) });
+      this.signalled.forEach((listener) => listener(message.id!, message.data));
+    }
     if (message.type === "state") {
+      for (const r of message.requests!) if (this.now.requests.find((was) => was.id === r.id)?.state !== r.state) this.show({ what: "WebSocket: state", result: r.state, got: r, ok: true, peer: r.to });
       if (this.now.link !== "live") void this.ice(); // now, so that an answered call does not wait for it
       this.tries = 0;
       this.tell({ link: "live", requests: message.requests!, present: message.present! });
