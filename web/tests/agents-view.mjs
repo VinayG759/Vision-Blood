@@ -91,6 +91,15 @@ try {
   await Promise.all([laptop, bank].map((p) => p.getByRole("timer").waitFor()));
   await press(bank, "Hang up");
   await press(bank, "We are bringing it");
+  const small = async (when) => must(await laptop.evaluate(() => document.querySelector(".band").getBoundingClientRect().height <= innerHeight * 0.55), `the panel covers the city: ${when}`);
+  await laptop.getByRole("tab", { name: "City" }).click();
+  for (const [w, h] of [[1536, 695], [1920, 1080], [1366, 768]]) { // the first is a full-screen browser on a 125% laptop
+    await laptop.setViewportSize({ width: w, height: h });
+    await laptop.waitForTimeout(700);
+    await shot(laptop, `8-on-the-way-${w}`);
+    await small(`on the way, ${w}`);
+  }
+  await laptop.getByRole("tab", { name: "Agents" }).click();
   await press(laptop, "We received it");
   await lane(laptop, "Eastside").getByText("Told the register").waitFor();
   await laptop.waitForTimeout(600);
