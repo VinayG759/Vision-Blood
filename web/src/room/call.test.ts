@@ -116,9 +116,21 @@ test("a call that cannot connect, or a question nobody answers, becomes tapping"
   const c = open("desk", () => new Promise(() => {})), d = open("hospital", mic().open);
   await settle();
   expect(c.now.voice).toBe("connecting");
-  await vi.advanceTimersByTimeAsync(12000);
+  await vi.advanceTimersByTimeAsync(40_000);
   await settle();
   expect([c.now.voice, d.now.voice]).toEqual(["none", "none"]);
+});
+
+test("reading the browser's microphone question does not use up the time to connect", async () => {
+  let allow!: () => void;
+  const asked = new Promise<void>((done) => { allow = done; });
+  const bank = open("desk", mic().open);
+  const hospital = open("hospital", async () => { await asked; return mic().open(); });
+  await vi.advanceTimersByTimeAsync(25_000);
+  expect([hospital.now.voice, hospital.now.asking, bank.now.asking]).toEqual(["connecting", true, false]);
+  allow();
+  await settle();
+  expect([bank.now.voice, hospital.now.voice, hospital.now.asking]).toEqual(["live", "live", false]);
 });
 
 test("a live call does not turn into tapping when the time limit passes", async () => {

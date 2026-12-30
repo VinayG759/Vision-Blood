@@ -7,6 +7,8 @@ export type Tap = keyof typeof WORDS;
 export interface CallNow {
   /** "none" means both sides agree by tapping instead. */
   voice: "connecting" | "live" | "none";
+  /** The browser is still asking this person for the microphone. */
+  asking: boolean;
   muted: boolean;
   /** When the two could first hear each other. */
   since?: number;
@@ -22,7 +24,8 @@ type Signal =
   | { type: "say"; words: Tap };
 
 export type Line = Pick<Room, "signal" | "onSignal" | "ice">;
-const CONNECT_WITHIN = 12000;
+/** Someone has to read the browser's question and press Allow. Only after that does the time to connect begin. */
+const ALLOW_WITHIN = 40_000, CONNECT_WITHIN = 12_000;
 
 const openMicrophone = async () => navigator.mediaDevices.getUserMedia({ audio: true });
 
@@ -33,7 +36,7 @@ const openMicrophone = async () => navigator.mediaDevices.getUserMedia({ audio: 
  * voice does not connect in time, both turn to tapping.
  */
 export class Call {
-  now: CallNow = { voice: "connecting", muted: false, said: [] };
+  now: CallNow = { voice: "connecting", asking: true, muted: false, said: [] };
   private me = Math.random().toString(36).slice(2);
   private other?: string;
   private peer?: RTCPeerConnection;
@@ -58,7 +61,7 @@ export class Call {
     this.stopHearing = line.onSignal((from, data) => {
       if (from === id) this.queue = this.queue.then(() => this.handle(data as Signal)).catch(() => this.tapping(true));
     });
-    this.startLimit();
+    this.startLimit(ALLOW_WITHIN);
   }
 
   on(listener: (now: CallNow) => void): () => void {
@@ -93,6 +96,7 @@ export class Call {
 
   private begin() {
     if (this.over) return;
+    this.tell({ asking: false });
     if (!this.mic) return this.tapping(true);
     this.pass(this.side === "desk" ? { type: "ask", voice: true } : { type: "ready", voice: true, me: this.me });
   }
@@ -129,7 +133,7 @@ export class Call {
   private async connect(): Promise<RTCPeerConnection> {
     this.peer?.close();
     this.tell({ voice: "connecting" });
-    this.startLimit();
+    this.startLimit(CONNECT_WITHIN);
     const iceServers = await this.line.ice();
     if (this.over || !this.mic) throw new Error("The call ended while it was connecting.");
     const peer = new RTCPeerConnection({ iceServers });
@@ -159,9 +163,9 @@ export class Call {
     this.meter = { context, analyser, samples: new Uint8Array(analyser.fftSize) };
   }
 
-  private startLimit() {
+  private startLimit(within: number) {
     clearTimeout(this.limit);
-    this.limit = setTimeout(() => this.tapping(true), CONNECT_WITHIN);
+    this.limit = setTimeout(() => this.tapping(true), within);
   }
 
   private tapping(tellOther: boolean) {

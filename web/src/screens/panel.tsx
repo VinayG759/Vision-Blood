@@ -96,7 +96,7 @@ export function Voice({ call, now }: { call: Call; now: CallNow }) {
       {live ? <>
         <span className="bars" ref={bars} aria-hidden="true">{BARS.map((tall, i) => <i key={i} style={{ height: `${tall * 100}%` }} />)}</span>
         <strong role="timer">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</strong>
-      </> : <span role="status">Connecting the voice…</span>}
+      </> : <span role="status">{now.asking ? "Allow the microphone if your browser asks" : "Connecting the voice…"}</span>}
     </div>
   );
 }
