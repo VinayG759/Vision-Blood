@@ -1,12 +1,14 @@
 import { ArrowLeft, Globe, KeyRound, Minus, Phone, Plus, RotateCcw, Smartphone, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Finder } from "../agents/finder";
+import type { Move, StampedMove } from "../agents/moves";
 import { question, type Answer } from "../agents/reply";
 import type { City } from "../city/city";
 import { wakeSound } from "../city/sound";
 import { GROUPS, km, PLACES, type Group, type PlaceId } from "../data/places";
 import { CLOSED, openRequest, toldFor, useAlarm, type Alarm, type RoomLine } from "../room/alarm";
 import type { Step } from "../room/room";
+import { Agents, ViewSwitch, type View } from "./Agents";
 import { Connect, type ConnectProps } from "./Connect";
 import { Codes } from "./Codes";
 import { HospitalCall } from "./HospitalCall";
@@ -64,6 +66,9 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
   const [cancelling, setCancelling] = useState<"ask" | "yes" | null>(null);
   const [unanswered, setUnanswered] = useState<PlaceId[]>([]);
   const pressedAt = useRef<number>(undefined);
+  const [view, setView] = useState<View>("city");
+  const [moves, setMoves] = useState<StampedMove[]>([]);
+  const did = (m: Move) => setMoves((all) => [...all, { ...m, at: Date.now() - (pressedAt.current ?? Date.now()) }]);
   const [foundAfter, setFoundAfter] = useState<number>();
   const [room, setRoom] = useState<RoomLine | null>();
   const host = useRef<HTMLDivElement>(null);
@@ -118,6 +123,19 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
   });
   const { request } = alarm, step = request?.state;
   const inCall = request && IN_CALL.includes(request.state);
+  const watchable = !cancelling && !["phones", "connect", "keys"].includes(stage.name);
+  const agentsShown = watchable && view === "agents";
+  useEffect(() => { if (cityReady) city.current!.rest(agentsShown); }, [cityReady, agentsShown]);
+
+  // The place that was told sends on what its own agent wrote. Nothing else is taken from it.
+  useEffect(() => {
+    if (!room || !request) return;
+    return room.onSignal((id, data) => {
+      const { type, did: what, words } = (data ?? {}) as Record<string, unknown>;
+      if (id !== request.id || type !== "agent" || typeof words !== "string") return;
+      if (what === "told_staff" || what === "told_register") did({ who: request.to, did: what, words: words.slice(0, 300) });
+    });
+  }, [room, request?.id]);
   useVoiceReady(step === "alarm_on");
 
   // The search took until the first place was told. The next places, if it does not call, come later in the story.
@@ -156,6 +174,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
     setAsked([]);
     setUnanswered([]);
     pressedAt.current = Date.now();
+    setMoves([]);
     setFoundAfter(undefined);
     setStage({ name: "asking" });
     city.current?.reset();
@@ -174,24 +193,28 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
         city.current?.none();
       }
       if (e.type === "decided" && e.decision.state === "none") {
+        did({ who: "finder", did: "chose", ok: false, words: "Nobody has enough. The page shows who to call." });
         setStage({ name: "none" });
         city.current?.none();
       }
       if (e.type === "decided" && e.decision.state === "here") {
+        did({ who: "finder", did: "chose", ok: false, words: "The blood is already here, so nobody else is alarmed." });
         setStage({ name: "here", units: e.decision.units });
         city.current?.reset();
       }
       if (e.type === "decided" && e.decision.state === "found") {
+        did({ who: "finder", did: "chose", ok: true, words: PLACES[e.decision.place].short });
         setStage({ name: "near", place: e.decision.place, units: e.decision.units });
         city.current?.highlight(e.decision.place, e.decision.units);
       }
-    });
+    }, did);
   }
 
   function startOver() {
     finder.cancel();
     setCancelling(null);
     setStage({ name: "ask" });
+    setMoves([]);
     city.current?.reset();
   }
   const again = () => { finder.cancel(); find(need); };
@@ -202,9 +225,13 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
 
   return (
     <div className="page">
-      <div className="city" ref={host} />
+      <div className="stage">
+        <div className="city" ref={host} />
+        {agentsShown && <Agents home={home} group={group} units={units} moves={moves} over={stage.name !== "asking"} addresses={addresses} />}
+      </div>
       <header>
         <SiteName here={home} addresses={addresses} room={story} free={free} />
+        {watchable && <ViewSwitch view={view} onView={setView} />}
         {stage.name === "ask" && <nav className="tools" aria-label="Settings">
           {room && <button className="chip" aria-label="Connect a phone" onClick={() => setStage({ name: "phones", room })}><Smartphone size={19} aria-hidden="true" /><span>Connect a phone</span></button>}
           <button className="chip" aria-label="Connect your own site" onClick={() => setStage({ name: "connect" })}><Globe size={19} aria-hidden="true" /><span>Connect your site</span></button>

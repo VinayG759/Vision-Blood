@@ -5,6 +5,8 @@ export interface City {
   setHome(id: PlaceId): void;
   /** The sites a press on their building may open, or null while nobody should leave. */
   open(ids: PlaceId[] | null, go: (id: PlaceId) => void): void;
+  /** Something covers the city: it goes on, but nothing is drawn. */
+  rest(on: boolean): void;
   need(group: Group, units: number, groupIndex: number): void;
   ask(id: PlaceId): void;
   reply(answer: Answer): void;

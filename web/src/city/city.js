@@ -44,6 +44,7 @@ export function createCity(host) {
   let best = null;
   let ride = null;
   let idle = true;
+  let resting = false;
   let lines = {};
   let round = 0; // goes up on every reset, so nothing from an old search can touch a new one
   const landed = {}; // per place: settles when its line has arrived
@@ -285,7 +286,7 @@ export function createCity(host) {
     last = now;
     const dt = Math.min(0.05, gap / 1000), moving = !still.matches;
     t += dt;
-    if (renderer && t > 1) judge(gap);
+    if (renderer && !resting && t > 1) judge(gap);
     const k = moving ? 1 - Math.exp(-dt * 3) : 1;
     view.t.lerp(goal.t, k);
     view.d += (goal.d - view.d) * k;
@@ -307,6 +308,7 @@ export function createCity(host) {
     lamps.forEach((l, i) => l.material.color.set(!moving || Math.sin(t * 10 + i * Math.PI) > 0 ? 0x4aa8ff : 0x12324f));
     if (ride) drawRide(t, dt, moving);
     for (const id in lines) lines[id].tick(t, dt, view.d, !moving);
+    if (resting) return;
     renderer?.render(S, cam);
     placeLabels();
   }
@@ -336,6 +338,10 @@ export function createCity(host) {
       point(null);
       doors = ids && { ids, go };
       if (idle) seeAll();
+    },
+    rest(on) {
+      resting = on;
+      if (!on) back();
     },
     need(group, n, index) {
       idle = false;

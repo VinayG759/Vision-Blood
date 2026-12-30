@@ -28,7 +28,8 @@ class FakeRoom {
   step(id: string, state: Step) { this.tell({ requests: this.now.requests.map((r) => (r.id === id ? { ...r, state, times: { ...r.times, [state]: Date.now() } } : r)) }); }
   send(id: string, event: string) { this.sent.push(`${id} ${event}`); return true; }
   signal() { return true; }
-  onSignal() { return () => {}; }
+  signalled = (_id: string, _data: unknown) => {};
+  onSignal(l: (id: string, data: unknown) => void) { this.signalled = l; return () => {}; }
   async ice() { return []; }
 }
 
@@ -53,7 +54,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   room = new FakeRoom();
   finder = { search: vi.fn(async (_g, _u, on) => { tell = (e) => act(() => on(e)); }), cancel: vi.fn(), next: vi.fn() };
-  city = Object.fromEntries(["setHome", "open", "need", "ask", "reply", "highlight", "none", "ring", "talk", "ride", "guest", "reset", "destroy", "speed"].map((k) => [k, vi.fn()])) as typeof city;
+  city = Object.fromEntries(["setHome", "open", "rest", "need", "ask", "reply", "highlight", "none", "ring", "talk", "ride", "guest", "reset", "destroy", "speed"].map((k) => [k, vi.fn()])) as typeof city;
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -341,4 +342,17 @@ test("a first visit has no other sites to go to until its room is there", async 
   expect(city.open).toHaveBeenLastCalledWith(null, expect.anything());
   await act(async () => arrive(room));
   expect(screen.getByRole("link", { name: /Eastside Blood Bank/, hidden: true }).getAttribute("href")).toBe("https://e.test/?room=abcd1234&visit=v1");
+});
+
+test("what the bank's agent tells its staff and the register is shown as it wrote it", async () => {
+  await eastside();
+  fireEvent.click(screen.getByRole("tab", { name: "Agents" }));
+  act(() => room.signalled("r1", { type: "agent", did: "told_staff", words: "Lakeside needs 2 units. Please call now." }));
+  const lane = () => screen.getByRole("button", { name: /^Eastside/ }).textContent;
+  expect(lane()).toContain("Lakeside needs 2 units. Please call now.");
+  act(() => room.signalled("r1", { type: "agent", did: "told_register", words: "1 unit of AB−" }));
+  expect(lane()).toContain("Told the register: 1 unit of AB−");
+  act(() => room.signalled("r1", { type: "agent", did: "chose", words: "made up" })); // the other side may only say these two things
+  act(() => room.signalled("someone else", { type: "agent", did: "told_staff", words: "made up" }));
+  expect(screen.queryByText(/made up/)).toBeNull();
 });

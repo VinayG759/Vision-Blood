@@ -1,0 +1,91 @@
+/* The agents view covers the city, on the same night sky. */
+.stage { position: relative; isolation: isolate; flex: 1 1 0; min-height: 240px; display: flex; }
+.stage .city { isolation: isolate; }
+.stage:has(.agents) { min-height: 372px; }
+.views { position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 6px; background: #0b1e2de6; }
+.views::before { content: ""; position: absolute; inset: 4px 50% 4px 4px; border-radius: 4px; background: #fff; transition: transform 0.35s cubic-bezier(0.3, 1.3, 0.5, 1); }
+.views:has(button:last-child[aria-selected="true"])::before { transform: translateX(100%); }
+.views button { position: relative; min-height: 38px; padding: 0 18px; border: 0; background: none; color: #fff; font-weight: 700; }
+.views button:not(:disabled):hover { transform: none; }
+.views button[aria-selected="true"] { color: var(--ink); }
+
+.agents { position: absolute; inset: 0; z-index: 1; padding: 78px 28px 12px; display: flex; flex-direction: column; gap: 8px; background: #16293b; color: #fff; }
+.net { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(270px, 1fr) minmax(90px, 0.7fr) minmax(420px, 1.9fr); }
+.mine, .lanes { display: grid; grid-auto-rows: 1fr; min-height: 0; }
+.mine .node, .lanes li { margin: 3px 0; }
+.lanes li { display: grid; min-height: 0; }
+.node { position: relative; width: 100%; min-height: 0; padding: 4px 16px 4px 12px; display: flex; align-items: center; gap: 14px; border: 2px solid #3d566c; border-radius: 6px; background: #20374b; color: #fff; text-align: left; transition: transform 0.16s cubic-bezier(0.23, 1, 0.32, 1), background-color 0.3s, border-color 0.3s; }
+.node > span:nth-child(2) { flex: 1; min-width: 0; }
+.node strong { display: block; font-size: 17px; line-height: 1.2; }
+.node small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 15px; line-height: 1.25; color: #c6d6e3; }
+.node .face { flex: none; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 50%; background: #3d566c; transition: background-color 0.3s; }
+.node .base { padding: 0; color: #7f97ab; transition: color 0.3s; }
+.node code { font: 600 15px/1.2 ui-monospace, Consolas, monospace; white-space: nowrap; }
+.node.busy { border-color: #3aa6dd; background: #274760; }
+.node.busy .face { background: #1d6f94; animation: working 0.9s ease-in-out infinite alternate; }
+.node.checking .base { color: #fff; animation: working 0.45s ease-in-out infinite alternate; }
+@keyframes working { to { transform: scale(1.14); } }
+.node.has { border-color: var(--green); }
+.node.has .face { background: #15803f; }
+.node.best { background: var(--green); border-color: var(--green); color: var(--deep); }
+.node.best small, .node.best .base { color: var(--deep); }
+.node.best .face { background: #fff; }
+.node.told_staff .face, .node.told_register .face { animation: working 0.6s ease-in-out 6 alternate; }
+
+.beams { width: 100%; height: 100%; overflow: visible; }
+.beams path { fill: none; }
+.wire { stroke: #3d566c; stroke-width: 2.5; transition: stroke 0.3s; }
+.has .wire { stroke: #1b8f50; }
+.best .wire { stroke: var(--green); stroke-width: 5; }
+.pulse { stroke: #8fd8ff; stroke-width: 5; stroke-linecap: round; stroke-dasharray: 0.16 2; }
+.pulse.out { animation: beam 1.1s cubic-bezier(0.4, 0, 0.4, 1) infinite; }
+.pulse.back { stroke: #fff; animation: beam 0.9s cubic-bezier(0.4, 0, 0.4, 1) reverse both; }
+@keyframes beam { from { stroke-dashoffset: 0.16; } to { stroke-dashoffset: -1.02; } }
+
+.telling { min-height: 46px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.telling p { font-size: 19px; font-weight: 600; text-wrap: balance; }
+.telling .chip { flex: none; }
+
+.messages { position: absolute; z-index: 2; inset: 78px 28px 12px auto; width: min(480px, calc(100% - 40px)); padding: 14px 20px; overflow: auto; border-radius: 6px; background: #fff; color: var(--ink); box-shadow: 0 18px 50px #04101a80; animation: animatedList 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.1) backwards; }
+.messages header { position: static; padding: 0; min-height: 0; color: inherit; font-size: 20px; }
+.messages header button { width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: none; }
+.messages p { font-size: 15px; color: var(--mute); }
+.messages ol { margin: 10px 0; padding: 0; list-style: none; }
+.messages li { padding: 7px 0; display: flex; gap: 14px; border-top: 1px solid #d5dfe7; animation: animatedList 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.25) backwards; }
+.messages time { flex: none; width: 48px; color: var(--mute); font-size: 15px; line-height: 23px; }
+.messages q { display: block; margin-top: 3px; font: 600 15px/1.35 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+.messages > a { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; font-weight: 700; text-decoration: underline; }
+
+@media (max-width: 1150px) {
+  .tools .chip span { display: none; }
+  .net { grid-template-columns: minmax(230px, 1fr) minmax(50px, 0.4fr) minmax(320px, 1.5fr); }
+  .node code { display: none; }
+  .lanes .node small { -webkit-line-clamp: 1; }
+}
+@media (min-width: 1500px) and (min-height: 860px) {
+  .node { padding: 4px 26px 4px 22px; gap: 22px; }
+  .node strong { font-size: 25px; }
+  .node small { font-size: 20px; }
+  .node code { font-size: 20px; }
+  .node .face { width: 62px; height: 62px; }
+  .node .face svg, .node .base { width: 34px; height: 34px; }
+  .telling p { font-size: 24px; }
+}
+@media (max-width: 700px) {
+  .stage { display: contents; }
+  .page:has(.agents) { display: flex; }
+  .page:has(.agents) .band { flex: 1; }
+  header:has(.views) { flex-wrap: wrap; }
+  .views { order: 3; width: 100%; background: #fff; }
+  .views::before { background: var(--ink); }
+  .views button { color: var(--ink); }
+  .views button[aria-selected="true"] { color: #fff; }
+  .agents { position: relative; inset: auto; order: 1; padding: 14px 20px; }
+  .page:has(.agents) .band { order: 2; padding-top: 18px; }
+  .net { display: block; }
+  .beams { display: none; }
+  .node { min-height: 62px; }
+  .lanes .node small { -webkit-line-clamp: 3; }
+  .telling { flex-wrap: wrap; }
+  .messages { inset: 10px; width: auto; }
+}

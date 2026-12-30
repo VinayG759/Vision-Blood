@@ -92,6 +92,9 @@ export function Desk({ site, room, readStock, report, readRegister, say, openCit
   useRinging(onShift && call?.state === "calling", otherEndRings, 3000);
   useTellOnceSeen(alarm && now.link === "live" ? waiting.filter((r) => r.state === "sent") : [], room);
 
+  /** The hospital's Agents view shows what our agent wrote, word for word. */
+  const passOn = (r: BloodRequest, did: "told_staff" | "told_register", words: string) => { if (words) room?.signal(r.id, { type: "agent", did, words }); };
+
   function start() {
     wakeSound();
     navigator.vibrate?.(200);
@@ -142,10 +145,10 @@ export function Desk({ site, room, readStock, report, readRegister, say, openCit
     }
     if (waiting.length > 1) return <Panel tone="act" title={<Words>{`${waiting.length} hospitals need blood`}</Words>} sub="In the order they asked. You choose who to call first."
       middle={<ul className="calls">{waiting.map((r) => <Waiting key={r.id} request={r} readStock={readStock} onCall={send(r, "call")} onStop={send(r, "stop_alarm")} />)}</ul>} />;
-    if (waiting[0]) return <Alarm key={waiting[0].id} request={waiting[0]} readStock={readStock} say={say} lines={lines.current} onCall={send(waiting[0], "call")} onStop={send(waiting[0], "stop_alarm")} />;
+    if (waiting[0]) return <Alarm key={waiting[0].id} request={waiting[0]} readStock={readStock} say={say} lines={lines.current} onLine={(words) => passOn(waiting[0]!, "told_staff", words)} onCall={send(waiting[0], "call")} onStop={send(waiting[0], "stop_alarm")} />;
     if (delivery) return <Delivery request={delivery} onTaken={send(delivery, "received")} />;
     if (ended) return <Ended key={ended.id} request={ended} all={now.requests} readStock={readStock} onRead={() => hear({ read: ended.id })}
-      told={bank && <Told request={ended} report={report} receipts={receipts.current} />} />;
+      told={bank && <Told request={ended} report={async (group) => { const got = await report(group); passOn(ended, "told_register", `${count(got.units)} of ${minus(got.group)}`); return got; }} receipts={receipts.current} />} />;
     return <Panel title={<Words>You are on shift</Words>} sub="This page rings if a hospital needs blood." middle={register || <StockList readStock={readStock} />}
       actions={<button className="quiet" onClick={() => setOnShift(false)}>End shift</button>} />;
   }
@@ -214,7 +217,7 @@ async function agentLine(say: Say, facts: string): Promise<string> {
 
 /* ---------- the screens ---------- */
 
-function Alarm({ request: r, readStock, say, lines, onCall, onStop }: { request: BloodRequest; readStock: ReadStock; say: Say; lines: Map<string, Promise<string>>; onCall: () => void; onStop: () => void }) {
+function Alarm({ request: r, readStock, say, lines, onLine, onCall, onStop }: { request: BloodRequest; readStock: ReadStock; say: Say; lines: Map<string, Promise<string>>; onLine: (words: string) => void; onCall: () => void; onStop: () => void }) {
   const stock = useStock(readStock, r.group);
   const [line, setLine] = useState("");
   const from = PLACES[r.from], holder = PLACES[r.for_place], forOther = r.to !== r.for_place;
@@ -226,6 +229,7 @@ function Alarm({ request: r, readStock, say, lines, onCall, onStop }: { request:
     if (!lines.has(r.id)) {
       const have = stock === null ? "" : forOther ? ` ${holder.name} has ${count(stock)}.` : ` We have ${count(stock)}.`;
       lines.set(r.id, agentLine(say, `ALERT ${from.name}, ${far} km away, needs ${count(r.units)} of ${r.group}.${have} Phone ${from.phone}.`));
+      lines.get(r.id)!.then(onLine, () => {});
     }
     lines.get(r.id)!.then((words) => { if (!gone) setLine(words); }, () => {}); // no line is fine: the facts are already on the screen
     return () => { gone = true; };

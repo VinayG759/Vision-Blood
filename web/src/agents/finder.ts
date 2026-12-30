@@ -1,6 +1,7 @@
 import { answersFor, type Group, type PlaceId } from "../data/places";
 import { decide, type Decision } from "./decide";
-import { question, readStockLines, type Answer } from "./reply";
+import type { Did, Move } from "./moves";
+import { question, stockLine, readStockLines, type Answer } from "./reply";
 
 export type FinderEvent =
   | { type: "asked"; place: PlaceId }
@@ -15,9 +16,10 @@ export interface FinderEngine {
   runTurn(message: string): Promise<{ text: string }>;
 }
 
-interface TraceEvent { kind: string; phase: string; status?: string; peerOrigin?: string; responsePreview?: string; tool?: string; resultPreview?: string }
+interface TraceEvent { kind: string; phase: string; status?: string; origin?: string; peerOrigin?: string; responsePreview?: string; tool?: string; resultPreview?: string }
 
 const DECIDE_AFTER_MS = 25_000;
+const CHECKS = { "tool start website_check_stock": "checking", "tool end website_check_stock": "counted" };
 const NO_ONE_ANSWERED = "No agent answered.";
 
 /**
@@ -34,7 +36,7 @@ class Search {
   private readonly timer: ReturnType<typeof setTimeout>;
   over = false;
 
-  constructor(private home: PlaceId, private sites: Map<string, PlaceId>, private group: Group, private units: number, private on: (e: FinderEvent) => void) {
+  constructor(private home: PlaceId, private sites: Map<string, PlaceId>, private group: Group, private units: number, private on: (e: FinderEvent) => void, private onMove: (m: Move) => void) {
     this.timer = setTimeout(() => { this.timedOut = true; this.settle(); }, DECIDE_AFTER_MS);
   }
 
@@ -57,6 +59,7 @@ class Search {
     engine.onConsent = async () => "decline";
     engine.trace.addEventListener("event", (event) => {
       const e = (event as CustomEvent<TraceEvent>).detail;
+      this.showOwn(e);
       if (e.kind !== "tool" || e.phase !== "end" || e.tool !== "storage_agent") return;
       this.recordOwn(e.status === "error" ? silent(this.home) : readStockLines(this.home, this.group, this.units, e.resultPreview ?? "")[0]!);
     });
@@ -64,7 +67,27 @@ class Search {
     if (!this.own) this.recordOwn(silent(this.home));
   }
 
+  /** Tells the Agents view what the engine says an agent is doing. The search itself does not depend on it. */
+  private show(e: TraceEvent): void {
+    if (this.over) return;
+    const peer = this.sites.get(e.peerOrigin ?? e.origin ?? "");
+    const step = `${e.kind} ${e.phase} ${e.tool ?? ""}`.trim();
+    if (step === "agent start" && !peer) return this.onMove({ who: "finder", did: "reading" });
+    const did = ({ "remote_fetch start": "opening", "remote_call start": "asked", "agent start": "reading", ...CHECKS } as Record<string, Did>)[step];
+    if (peer && did) this.onMove({ who: peer, did });
+  }
+
+  private showOwn(e: TraceEvent): void {
+    const did = ({ "tool start storage_agent": "asked", ...CHECKS } as Record<string, Did>)[`${e.kind} ${e.phase} ${e.tool ?? ""}`];
+    if (did && !this.over) this.onMove({ who: this.home, did });
+  }
+
+  private showReply(who: PlaceId, { status, reply }: Answer): void {
+    this.onMove(status === "failed" ? { who, did: "silent" } : { who, did: "replied", ok: status === "has", words: stockLine(reply) });
+  }
+
   private hear(e: TraceEvent): void {
+    this.show(e);
     const site = e.kind === "remote_call" && this.sites.get(e.peerOrigin ?? "");
     if (this.over || !site) return;
     if (e.phase === "start") this.on({ type: "asked", place: answersFor(site) });
@@ -77,12 +100,14 @@ class Search {
   private record(answer: Answer): void {
     if (this.over) return;
     this.answers.set(answer.place, answer);
+    this.showReply([...this.sites.values()].find((site) => answersFor(site) === answer.place)!, answer);
     this.on({ type: "replied", answer });
   }
 
   private recordOwn(answer: Answer): void {
     if (this.over || this.own) return;
     this.own = answer;
+    this.showReply(this.home, answer);
     this.on({ type: "replied", answer });
     this.settle();
   }
@@ -133,9 +158,9 @@ export class Finder {
     this.sites = new Map(Object.entries(addresses).filter(([site]) => site !== home).map(([site, url]) => [new URL(url).host, site as PlaceId]));
   }
 
-  async search(group: Group, units: number, on: (e: FinderEvent) => void): Promise<void> {
+  async search(group: Group, units: number, on: (e: FinderEvent) => void, onMove: (m: Move) => void = () => {}): Promise<void> {
     if (this.current) return;
-    const search = (this.current = new Search(this.home, this.sites, group, units, on));
+    const search = (this.current = new Search(this.home, this.sites, group, units, on, onMove));
     try {
       const [others, own] = await Promise.all([this.makeEngine(), this.makeEngine()]);
       await Promise.all([search.askOthers(others), search.checkOwn(own)]);

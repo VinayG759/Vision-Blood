@@ -17,6 +17,8 @@ Open **https://vision-blood-lakeside.vercel.app** on a computer. No account and 
 2. Back on Lakeside, press **Find blood now**.
 3. Eastside's screen turns red. Press **Call**, and answer on Lakeside.
 
+Press **Agents** at the top to watch the agents work: who is asked, who is reading its database, and what each one replies. Press an agent to read its messages, or **Watch again slowly** after a search. It shows only what really happened.
+
 Press a building in the city, or the name at the top left, to go to another site.
 
 | Site | Address |

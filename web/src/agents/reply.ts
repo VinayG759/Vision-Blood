@@ -17,6 +17,11 @@ export function question(group: Group, units: number): string {
 const STOCK_LINE = /\bSTOCK\s+([a-z]+)\s+((?:AB|A|B|O)[+-])\s+(\d{1,4})\s+(\d{1,5})(?![\w.])/gi;
 const plain = (reply: string) => reply.replace(/[−–]/g, "-").replace(/[*`_]/g, "");
 
+/** The part of a reply that counts, exactly as the agent wrote it. Without one, the start of what it did write. */
+export function stockLine(reply: string): string {
+  return plain(reply).match(STOCK_LINE)?.[0] ?? reply.trim().slice(0, 160);
+}
+
 /** The line agents send each other, as a sentence for a person. All other words stay as they are. */
 export function inWords(reply: string): string {
   if (!plain(reply).match(STOCK_LINE)) return reply;

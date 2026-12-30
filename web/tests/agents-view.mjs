@@ -1,0 +1,85 @@
+// Watches one emergency in the Agents view, on a laptop and a phone-size page, and takes a picture of each part.
+//   node tests/agents-view.mjs <folder> [address of Lakeside]
+import path from "node:path";
+import { chromium } from "playwright-core";
+
+const [out, start = "http://localhost:8101/"] = process.argv.slice(2);
+const browser = await chromium.launch({ channel: "chrome", args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"] });
+const said = [];
+const open = async (viewport) => {
+  const page = await (await browser.newContext({ viewport, permissions: ["microphone"] })).newPage();
+  page.on("pageerror", (e) => said.push(`PAGE ERROR ${e.message}`));
+  page.setDefaultTimeout(25_000);
+  return page;
+};
+const shot = (page, name) => page.screenshot({ path: path.join(out, `${name}.jpg`), type: "jpeg", quality: 85 });
+const press = (page, name) => page.getByRole("button", { name }).click();
+const must = (ok, what) => { if (!ok) throw new Error(what); };
+const lane = (page, name) => page.locator(".lanes .node", { hasText: name });
+/** Nothing in the view may be cut off or lie outside the page. */
+const fits = async (page, where) => must(await page.evaluate(() => {
+  const box = document.querySelector(".agents").getBoundingClientRect();
+  return [...document.querySelectorAll(".agents .node, .telling")].every((e) => { const r = e.getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= box.bottom + 1 && e.scrollHeight <= e.clientHeight + 2; });
+}), `something is cut off: ${where}`);
+
+const laptop = await open({ width: 1366, height: 768 }), bank = await open({ width: 390, height: 844 });
+try {
+  await laptop.goto(start);
+  await press(laptop, "Connect a phone");
+  await bank.goto(await laptop.getByRole("link", { name: "Open Eastside Blood Bank" }).getAttribute("href"));
+  await press(bank, "Start shift");
+  await press(laptop, "Back");
+  await laptop.getByRole("tab", { name: "Agents" }).click();
+  await laptop.waitForTimeout(500);
+  await shot(laptop, "1-before");
+  await fits(laptop, "before");
+  await press(laptop, "Find blood now");
+  await laptop.locator(".pulse.out").first().waitFor();
+  await shot(laptop, "2-asked");
+  await fits(laptop, "during");
+  await laptop.locator(".lanes .best").waitFor();
+  await laptop.waitForTimeout(900);
+  await shot(laptop, "4-chosen");
+  await lane(laptop, "Eastside").getByText("Told its staff").waitFor();
+  await shot(laptop, "5-told-staff");
+  await fits(laptop, "after");
+  await lane(laptop, "Eastside").click();
+  await laptop.waitForTimeout(700);
+  await shot(laptop, "6-messages");
+  const manifest = await laptop.getByRole("link", { name: "Its public agent file" }).getAttribute("href");
+  must((await laptop.request.get(manifest)).ok(), "the public agent file does not open");
+  await laptop.keyboard.press("Escape");
+  await press(laptop, "Watch again slowly");
+  await laptop.locator(".lanes .asked").first().waitFor();
+  await shot(laptop, "7-replay");
+  await laptop.locator(".lanes .checking").first().waitFor();
+  await shot(laptop, "7-replay-checking");
+  await press(laptop, "Stop the replay");
+  for (const [w, h] of [[1920, 1080], [1024, 768], [800, 700], [390, 844]]) {
+    await laptop.setViewportSize({ width: w, height: h });
+    await laptop.waitForTimeout(500);
+    await shot(laptop, `8-wide-${w}`);
+    await fits(laptop, `${w} wide`);
+  }
+  await laptop.setViewportSize({ width: 1366, height: 768 });
+  await press(bank, /^Call/);
+  await press(laptop, "Answer");
+  await Promise.all([laptop, bank].map((p) => p.getByRole("timer").waitFor()));
+  await press(bank, "Hang up");
+  await press(bank, "We are bringing it");
+  await press(laptop, "We received it");
+  await lane(laptop, "Eastside").getByText("Told the register").waitFor();
+  await laptop.waitForTimeout(600);
+  await shot(laptop, "9-register");
+  await laptop.getByRole("tab", { name: "City" }).click();
+  await laptop.waitForTimeout(1200);
+  await shot(laptop, "10-city-again");
+  must(said.length === 0, said.join("; "));
+  console.log("ok");
+} catch (e) {
+  await shot(laptop, "STUCK").catch(() => {});
+  await shot(bank, "STUCK-bank").catch(() => {});
+  console.log("FAILED", e.message.slice(0, 400));
+  process.exitCode = 1;
+}
+await browser.close();

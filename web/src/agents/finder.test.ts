@@ -216,3 +216,39 @@ test("cancelling silences the old search and lets a new one start", async () => 
   await settle();
   expect(made).toBe(4);
 });
+
+describe("what the agents do, for the Agents view", () => {
+  test("every step comes from the engine's own events, in order, with the exact reply", async () => {
+    const moves: string[] = [];
+    void finder.search("AB-", 2, () => {}, (m) => moves.push([m.who, m.did, m.ok, m.words].filter((x) => x !== undefined).join(" ")));
+    await settle();
+    engine.emit({ kind: "agent", phase: "start", origin: "l.test", agent: "blood_finder" });
+    own.emit({ kind: "agent", phase: "start", origin: "l.test", agent: "blood_finder" });
+    own.emit({ kind: "tool", phase: "start", origin: "l.test", tool: "storage_agent" });
+    own.emit({ kind: "tool", phase: "start", origin: "l.test", tool: "website_check_stock" });
+    own.emit({ kind: "tool", phase: "end", status: "ok", origin: "l.test", tool: "website_check_stock" });
+    own.storage('{"cruse":1,"text":"STOCK lakeside AB- 0 1"}');
+    engine.emit({ kind: "remote_fetch", phase: "start", peerOrigin: "g.test" });
+    await engine.ask("register", Q);
+    engine.emit({ kind: "agent", phase: "start", origin: "g.test", agent: "register_desk" });
+    engine.emit({ kind: "tool", phase: "start", origin: "g.test", tool: "website_check_stock" });
+    engine.emit({ kind: "tool", phase: "end", status: "ok", origin: "g.test", tool: "website_check_stock" });
+    engine.reply("register", "STOCK hilltop AB- 2 1");
+    await engine.ask("eastside", Q);
+    engine.error("eastside");
+    expect(moves).toEqual([
+      "finder reading",
+      "lakeside asked", "lakeside checking", "lakeside counted", "lakeside replied false STOCK lakeside AB- 0 1",
+      "register opening", "register asked", "register reading", "register checking", "register counted", "register replied true STOCK hilltop AB- 2 1",
+      "eastside asked", "eastside silent",
+    ]);
+  });
+  test("a cancelled search adds nothing more", async () => {
+    const moves: unknown[] = [];
+    void finder.search("AB-", 2, () => {}, (m) => moves.push(m));
+    await settle();
+    finder.cancel();
+    engine.emit({ kind: "remote_fetch", phase: "start", peerOrigin: "e.test" });
+    expect(moves).toEqual([]);
+  });
+});

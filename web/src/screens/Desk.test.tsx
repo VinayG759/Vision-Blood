@@ -431,3 +431,14 @@ test("other sites can be opened before the shift, in the same room, and never du
   await press("End shift");
   expect(lakeside()).toBeTruthy();
 });
+
+test("the hospital is sent what our agent wrote to the staff and to the register, once each", async () => {
+  await onShift(request());
+  await painted();
+  const sent = () => signals.filter((s) => s.type === "agent");
+  expect(sent()).toEqual([{ type: "agent", did: "told_staff", words: "Lakeside needs 2 units of AB negative and we have 3. Please call them now." }]);
+  await tell(live([request("on_the_way")]));
+  await tell(live([request("received")]));
+  await painted();
+  expect(sent().slice(1)).toEqual([{ type: "agent", did: "told_register", words: "1 unit of AB−" }]);
+});
