@@ -157,3 +157,64 @@ def test_too_big_or_broken_bodies_are_refused():
 def test_running_out_of_credit_says_how_to_go_on():
     answer = post(Provider(status=402, body="Insufficient funds"))
     assert answer.status_code == 429 and answer.text == ALLOWANCE
+
+
+class Uneven:
+    """An AI service where each request has its own wait and answer: (seconds, status or error)."""
+
+    def __init__(self, *plan):
+        self.plan, self.asked, self.stopped = list(plan), 0, 0
+
+    async def __call__(self, request):
+        self.asked += 1
+        mine, (wait, result) = self.asked, self.plan[self.asked - 1]
+        try:
+            await asyncio.sleep(wait)
+        except asyncio.CancelledError:
+            self.stopped += 1
+            raise
+        if isinstance(result, Exception):
+            raise result
+        return httpx.Response(result, headers={"content-type": "application/json"}, stream=httpx.ByteStream(b'{"copy":%d}' % mine))
+
+
+def slow(*plan, **change):
+    provider = Uneven(*plan)
+    return provider, post(provider, llm_second_after=0.05, **change)
+
+
+def test_a_quick_answer_is_asked_for_once():
+    provider, answer = slow((0, 200))
+    assert answer.json() == {"copy": 1} and provider.asked == 1
+
+
+def test_a_slow_request_gets_one_second_copy_and_the_first_answer_wins():
+    provider, answer = slow((5, 200), (0, 200))
+    assert answer.json() == {"copy": 2}
+    assert (provider.asked, provider.stopped) == (2, 1)  # the slow one is let go
+
+
+def test_the_first_copy_can_still_win():
+    provider, answer = slow((0.15, 200), (5, 200))
+    assert answer.json() == {"copy": 1} and (provider.asked, provider.stopped) == (2, 1)
+
+
+@pytest.mark.parametrize("bad", [500, 429, httpx.ConnectError("down")])
+def test_one_copy_failing_does_not_spoil_the_other(bad):
+    assert slow((0.3, 200), (0, bad))[1].json() == {"copy": 1}
+    assert slow((0.15, bad), (0.3, 200))[1].json() == {"copy": 2}
+
+
+def test_never_more_than_two_and_the_failure_is_told():
+    provider, answer = slow((0.15, 500), (0.15, 500))
+    assert answer.status_code == 502 and provider.asked == 2
+
+
+def test_a_quick_refusal_is_not_asked_again():
+    provider, answer = slow((0, 429))
+    assert answer.status_code == 429 and provider.asked == 1
+
+
+def test_the_second_copy_counts_in_the_daily_limit():
+    provider, answer = slow((0.15, 200), (0, 200), llm_daily_calls=1)
+    assert answer.json() == {"copy": 1} and provider.asked == 1

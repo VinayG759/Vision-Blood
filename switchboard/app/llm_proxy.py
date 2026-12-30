@@ -3,6 +3,7 @@
 The counts live in memory and restart with the server, so the real ceiling is the spending limit on the key itself.
 """
 
+import asyncio
 from collections.abc import Callable
 import json
 import logging
@@ -67,12 +68,8 @@ class ModelProxy:
         return {**kept, "max_tokens": asked if type(asked) is int and 0 < asked <= most else most}
 
     async def _forward(self, body: dict) -> Response:
-        # Built from scratch, so nothing the browser sent (keys, cookies) goes along.
-        outgoing = self._http.build_request(
-            "POST", f"{self._settings.otari_url}/chat/completions", json=body,
-            headers={"authorization": f"Bearer {self._settings.otari_api_key}", "accept-encoding": "identity"})
         try:
-            reply = await self._http.send(outgoing, stream=True)
+            reply = await self._first_answer(body)
         except httpx.HTTPError as e:
             log.warning("AI service unreachable: %s", type(e).__name__)
             return PlainTextResponse(NO_ANSWER, 502)
@@ -84,3 +81,36 @@ class ModelProxy:
         return StreamingResponse(reply.aiter_raw(), media_type=reply.headers.get("content-type"),
                                  headers={"cache-control": "no-store", "x-accel-buffering": "no"},
                                  background=BackgroundTask(reply.aclose))
+
+    async def _first_answer(self, body: dict) -> httpx.Response:
+        """The service is sometimes slow for one request and quick for the next. A request without a sign of an answer
+        gets one second copy, and the first good answer is used. Raises or returns the last failure if there is none."""
+        copies = [asyncio.create_task(self._ask(body))]
+        try:
+            waiting = set(copies)
+            done, waiting = await asyncio.wait(waiting, timeout=self._settings.llm_second_after)
+            if not done and self._daily.take("everyone"):
+                log.info("AI service slow, asking a second time")
+                copies.append(asyncio.create_task(self._ask(body)))
+                waiting.add(copies[-1])
+            while waiting and not any(map(_good, done)):
+                done, waiting = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+            chosen = next(filter(_good, done), None) or done.pop()
+            copies.remove(chosen)
+            return chosen.result()
+        finally:
+            for copy in copies:
+                copy.cancel()
+            for left in await asyncio.gather(*copies, return_exceptions=True):
+                if isinstance(left, httpx.Response):
+                    await left.aclose()
+
+    async def _ask(self, body: dict) -> httpx.Response:
+        # Built from scratch, so nothing the browser sent (keys, cookies) goes along.
+        return await self._http.send(self._http.build_request(
+            "POST", f"{self._settings.otari_url}/chat/completions", json=body,
+            headers={"authorization": f"Bearer {self._settings.otari_api_key}", "accept-encoding": "identity"}), stream=True)
+
+
+def _good(copy: asyncio.Task) -> bool:
+    return copy.exception() is None and copy.result().status_code == 200

@@ -21,6 +21,7 @@ class Settings:
     llm_calls_per_ip_hour: int = 300
     llm_max_tokens: int = 600
     llm_max_body_kb: int = 128
+    llm_second_after: float = 3.0  # seconds without a sign of an answer before a second copy is sent
     database_urls: dict[str, str] = field(default_factory=dict, repr=False)
 
     @classmethod
