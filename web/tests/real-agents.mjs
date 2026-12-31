@@ -49,7 +49,7 @@ await Promise.all([0, 1].map(async () => {
     const expected = new Set([home, ...["northgate", "lakeside", "eastside", "riverside", "register"].filter((s) => s !== home)]);
     for (const r of [...others.replies, ...own.replies]) {
       const site = r.site === "own" ? home : SITE[r.site.split(":")[1]];
-      const a = readStockLines(site, group, 2, r.text)[0], truth = places[answersFor(site)].stock[group];
+      const a = readStockLines(site, group, 2, r.text)[0], truth = places[answersFor(site)].bags[group].filter((days) => days >= 0).length;
       const good = !r.error && ["has", "no"].includes(a.status) && a.units === truth;
       good ? right++ : wrong++;
       if (!good) bad.push(`${home} ${group} ${site}: wanted ${truth}, got ${r.error ?? r.text.slice(0, 160)}`);

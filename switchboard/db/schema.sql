@@ -9,8 +9,14 @@ CREATE TABLE IF NOT EXISTS place (
 );
 CREATE TABLE IF NOT EXISTS stock (
     blood_group text PRIMARY KEY CHECK (blood_group IN ('A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-')),
-    units integer NOT NULL CHECK (units >= 0),
     counted_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE stock DROP COLUMN IF EXISTS units;  -- the count now comes from the bags
+-- Every bag has its own expiry date: how long blood keeps depends on what is in the bag and the liquid it is stored in.
+CREATE TABLE IF NOT EXISTS bag (
+    number text PRIMARY KEY,
+    blood_group text NOT NULL REFERENCES stock,
+    expires_on date NOT NULL
 );
 -- Blood given or received. Each visitor's demo has its own moves, so one visitor cannot empty a bank for the next.
 CREATE TABLE IF NOT EXISTS stock_move (

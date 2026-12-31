@@ -48,6 +48,7 @@ function answer({ messages, tools = [] }) {
 
 // The same made-up records the real databases are filled with.
 const places = JSON.parse(readFileSync(new URL("../../switchboard/db/places.json", import.meta.url), "utf8"));
+const inDate = (place, group) => places[place].bags[group].filter((days) => days >= 0).length;
 
 /** `slow` is how many milliseconds each answer takes, to see the page as it is with a real model. */
 export function startFakeModel(port, slow = 0) {
@@ -59,13 +60,13 @@ export function startFakeModel(port, slow = 0) {
     if (req.method === "GET" && place) {
       stockAsked.push(url);
       const group = url.searchParams.get("group");
-      return res.writeHead(200, { ...cors, "content-type": "application/json" }).end(JSON.stringify({ place, name: places[place].name, group, units: places[place].stock[group], hoursSinceUpdate: 1 }));
+      return res.writeHead(200, { ...cors, "content-type": "application/json" }).end(JSON.stringify({ place, name: places[place].name, group, units: inDate(place, group), hoursSinceUpdate: 1 }));
     }
     const bank = /^\/api\/register\/(\w+)$/.exec(url.pathname)?.[1];
     if (req.method === "POST" && bank) {
       reported.push(url);
       const group = url.searchParams.get("group");
-      return res.writeHead(200, { ...cors, "content-type": "application/json" }).end(JSON.stringify({ place: bank, group, units: places[bank].stock[group], minutesAgo: 0 }));
+      return res.writeHead(200, { ...cors, "content-type": "application/json" }).end(JSON.stringify({ place: bank, group, units: inDate(bank, group), minutesAgo: 0 }));
     }
     if (url.pathname === "/api/rooms") return res.writeHead(503, cors).end(); // no switchboard here: the search must work without it
     if (req.method !== "POST") return res.writeHead(204, cors).end();

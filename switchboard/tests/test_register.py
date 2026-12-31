@@ -40,7 +40,7 @@ def visit(client):
 
 def test_the_register_starts_with_what_every_bank_reported_this_morning(client):
     rows = client.get("/api/register").json()
-    assert {(r["place"], r["group"]): r["units"] for r in rows} == {(p, g): n for p in ("eastside", "riverside", "hilltop") for g, n in SEED[p]["stock"].items()}
+    assert {(r["place"], r["group"]): r["units"] for r in rows} == {(p, g): len([d for d in bags if d >= 0]) for p in ("eastside", "riverside", "hilltop") for g, bags in SEED[p]["bags"].items()}
     assert {r["minutesAgo"] for r in rows} == {360}
 
 

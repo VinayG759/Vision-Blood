@@ -1,4 +1,4 @@
-import { BellOff, BellRing, Bike, Bot, Check, CircleCheck, CircleHelp, Droplet, Hospital, Landmark, LoaderCircle, Package, RotateCcw, TriangleAlert, MicOff, Phone, PhoneOff, Unlink, WifiOff, X } from "lucide-react";
+import { BellOff, BellRing, Bike, Bot, Check, CircleCheck, CircleHelp, Droplet, Hospital, Landmark, LoaderCircle, Package, RotateCcw, Trash2, TriangleAlert, MicOff, Phone, PhoneOff, Unlink, WifiOff, X } from "lucide-react";
 import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import type { Count } from "../agents/report";
 import type { City } from "../city/city";
@@ -11,7 +11,9 @@ import { SiteName, useBuildings, type SitesProps } from "./Sites";
 import { count, Flaps, minus, TypeIt, Words } from "./parts";
 import "./desk.css";
 
-type ReadStock = (group: Group) => Promise<number>;
+/** One blood group in this place's storage. `days` until a bag expires; it may still be used on day 0. */
+export interface Fridge { units: number; bags: { number: string; days: number }[]; expired: string[] }
+type ReadStock = (group: Group) => Promise<Fridge>;
 type Report = (group: Group) => Promise<Count>;
 type ReadRegister = () => Promise<Count[]>;
 type Say = (words: string) => Promise<string>;
@@ -149,7 +151,7 @@ export function Desk({ site, room, readStock, report, readRegister, say, openCit
           ? <p role="status">The page lost its connection, but the call goes on. Keep talking. You can hang up when it is back.</p>
           : <p className="ask-them">Ask them:<strong>“We have it. Do you still need it?”</strong></p>}</>}
         actions={<button className="quiet" disabled={now.link === "lost"} onClick={send(call, "hang_up")}><PhoneOff aria-hidden="true" />Hang up</button>} />;
-      return <Panel key="confirmed" pict={<Pict of={CircleHelp} size={104} />} title={<Words>{`Did ${short} say yes?`}</Words>} middle={also} actions={<>
+      return <Panel key="confirmed" pict={<Pict of={CircleHelp} size={104} />} title={<Words>{`Did ${short} say yes?`}</Words>} middle={<>{also}<GiveFirst request={call} readStock={readStock} check /></>} actions={<>
         <button className="main" onClick={send(call, "on_the_way")}><Bike aria-hidden="true" />{site === "register" ? "Hilltop is bringing it" : "We are bringing it"}</button>
         <button className="quiet" onClick={send(call, "collect")}><Hospital aria-hidden="true" />They will collect it</button>
         <button className="quiet" onClick={send(call, "not_needed")}><X aria-hidden="true" />They no longer need it</button></>} />;
@@ -157,7 +159,7 @@ export function Desk({ site, room, readStock, report, readRegister, say, openCit
     if (waiting.length > 1) return <Panel tone="act" title={<Words>{`${waiting.length} hospitals need blood`}</Words>} sub="In the order they asked. You choose who to call first."
       middle={<ul className="calls">{waiting.map((r) => <Waiting key={r.id} request={r} readStock={readStock} onCall={send(r, "call")} onStop={send(r, "stop_alarm")} />)}</ul>} />;
     if (waiting[0]) return <Alarm key={waiting[0].id} request={waiting[0]} readStock={readStock} say={say} lines={lines.current} onLine={(words) => { if (words) passOn(waiting[0]!, "told_staff", words); }} onCall={send(waiting[0], "call")} onStop={send(waiting[0], "stop_alarm")} />;
-    if (delivery) return <Delivery request={delivery} onTaken={send(delivery, "received")} />;
+    if (delivery) return <Delivery request={delivery} readStock={readStock} onTaken={send(delivery, "received")} />;
     if (ended) return <Ended key={ended.id} request={ended} all={now.requests} readStock={readStock} onRead={() => hear({ read: ended.id })}
       told={bank && <Told request={ended} report={() => tellRegister(ended)} receipts={receipts.current} />} />;
     return <Panel title={<Words>You are on shift</Words>} sub="This page rings if a hospital needs blood." middle={register || <StockList readStock={readStock} />}
@@ -209,14 +211,31 @@ function useTellOnceSeen(shown: BloodRequest[], room: DeskProps["room"]) {
 }
 
 /** Undefined while reading, null when it could not be read. Never a made-up zero. */
-function useStock(readStock: ReadStock, group: Group): number | null | undefined {
-  const [units, setUnits] = useState<number | null>();
+function useFridge(readStock: ReadStock, group: Group): Fridge | null | undefined {
+  const [fridge, setFridge] = useState<Fridge | null>();
   useEffect(() => {
     let gone = false;
-    readStock(group).then((n) => { if (!gone) setUnits(n); }, () => { if (!gone) setUnits(null); });
+    readStock(group).then((all) => { if (!gone) setFridge(all); }, () => { if (!gone) setFridge(null); });
     return () => { gone = true; };
   }, [group]);
-  return units;
+  return fridge;
+}
+const useStock = (readStock: ReadStock, group: Group) => { const fridge = useFridge(readStock, group); return fridge && fridge.units; };
+
+const SOON = 7; // days
+const when = (days: number) => days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
+
+/** Which bags to take, the one closest to expiry first. Plain code picks them; the staff check them. */
+function GiveFirst({ request: r, readStock, check }: { request: BloodRequest; readStock: ReadStock; check?: boolean }) {
+  const bags = useFridge(readStock, r.group)?.bags.slice(0, r.units) ?? [];
+  if (!bags.length) return null;
+  return (
+    <div className="first">
+      <strong>{r.to === r.for_place ? "Give first" : `${PLACES[r.for_place].short} gives first`}</strong>
+      <ul aria-label="Give these bags first">{bags.map((b) => <li key={b.number} className={b.days <= SOON ? "soon" : ""}><b>{b.number}</b><span>expires {when(b.days)}</span></li>)}</ul>
+      {check && <p>Closest to expiry first. Check each bag before it leaves.</p>}
+    </div>
+  );
 }
 
 /** What the site's agent says about the alarm. A line with a number we did not give it is not shown: it is made up. */
@@ -249,13 +268,13 @@ function Alarm({ request: r, readStock, say, lines, onLine, onCall, onStop }: { 
   const agent = line && <div className="agent"><Bot size={24} aria-hidden="true" /><p><strong>{forOther ? "The register" : holder.short}’s agent</strong>{line}</p></div>;
   if (forOther) {
     const has = stock === undefined ? "Hilltop has no website of its own." : stock === null ? "Hilltop has no website of its own, and its stock list cannot be read." : `Hilltop has ${stock}, but no website of its own.`;
-    return <Panel tone="act" className="alarm" title={<Words>{`Call ${holder.short} now`}</Words>} sub={`${from.name} needs ${count(r.units)} of ${minus(r.group)}. ${has}`} middle={agent}
+    return <Panel tone="act" className="alarm" title={<Words>{`Call ${holder.short} now`}</Words>} sub={`${from.name} needs ${count(r.units)} of ${minus(r.group)}. ${has}`} middle={<>{agent}<GiveFirst request={r} readStock={readStock} /></>}
       actions={<><a className="main ringing" href={dial(holder.phone)}><Phone aria-hidden="true" />Call {holder.phone}</a>
         <button className="quiet" onClick={onCall}>Then call {from.short}</button><StopAlarm request={r} onStop={onStop} /></>} />;
   }
   const have = stock === undefined ? "" : stock === null ? " Your stock list cannot be read, so check the fridge." : ` You have ${stock}.`;
   return <Panel tone="act" className="alarm huge" title={<><Flaps group={r.group} /> <span><Words after={0.5}>needed now</Words></span></>}
-    middle={<><p className="sub">{`${from.name}, ${far} km. They need ${count(r.units)}.${have}`}</p>{agent}</>}
+    middle={<><p className="sub">{`${from.name}, ${far} km. They need ${count(r.units)}.${have}`}</p>{agent}<GiveFirst request={r} readStock={readStock} /></>}
     actions={<><button className="main ringing" onClick={onCall}><Phone aria-hidden="true" />Call {from.phone}</button><StopAlarm request={r} onStop={onStop} /></>} />;
 }
 
@@ -285,9 +304,9 @@ function Lost({ request: r }: { request?: BloodRequest }) {
     actions={<a className="main ringing" href={dial(phone)}><Phone aria-hidden="true" />Call {phone}</a>} />;
 }
 
-function Delivery({ request: r, onTaken }: { request: BloodRequest; onTaken: () => void }) {
+function Delivery({ request: r, readStock, onTaken }: { request: BloodRequest; readStock: ReadStock; onTaken: () => void }) {
   const { short } = PLACES[r.from], what = `${count(r.units)} of ${minus(r.group)}`, far = km(r.from, r.for_place);
-  if (r.state === "collecting") return <Panel tone="good" pict={<Pict of={Package} />} title={<Words>{`${short} is coming`}</Words>} line="They will collect it." sub={`Pack ${what}. They are ${far} km away.`}
+  if (r.state === "collecting") return <Panel tone="good" pict={<Pict of={Package} />} title={<Words>{`${short} is coming`}</Words>} line="They will collect it." sub={`Pack ${what}. They are ${far} km away.`} middle={<GiveFirst request={r} readStock={readStock} check />}
     actions={<button className="main" onClick={onTaken}><Check aria-hidden="true" />They took it</button>} />;
   return <Panel tone="good" pict={<Pict of={Bike} />} title={<Words>{`On the way to ${short}`}</Words>} sub={`${what}, ${far} km. ${short} has been told.`}
     middle={<div className="road" aria-hidden="true"><span><Droplet size={26} />{PLACES[r.for_place].short}</span><i /><Bike className="travel" size={42} strokeWidth={1.9} /><span><Hospital size={26} />{short}</span></div>} />;
@@ -362,17 +381,21 @@ function RegisterList({ readRegister }: { readRegister: ReadRegister }) {
 }
 
 function StockList({ readStock }: { readStock: ReadStock }) {
-  const [failed, setFailed] = useState(false);
+  const [read, setRead] = useState<Partial<Record<Group, Fridge | null>>>({});
+  const all = Object.entries(read) as [Group, Fridge | null][];
+  const old = GROUPS.flatMap((g) => (read[g]?.expired ?? []).map((number) => `${minus(g)} bag ${number}`));
   return (
     <div>
-      <ul className="stock">{GROUPS.map((g, i) => <StockCell key={g} group={g} after={i * 0.05} readStock={readStock} onFail={() => setFailed(true)} />)}</ul>
-      <p className="note">{failed ? "Units in stock. Counts marked ? could not be read." : "Units in stock."}</p>
+      <ul className="stock">{GROUPS.map((g, i) => <StockCell key={g} group={g} after={i * 0.05} readStock={readStock} onRead={(fridge) => setRead((was) => ({ ...was, [g]: fridge }))} />)}</ul>
+      <p className="note">Units in stock and in date.{all.some(([, f]) => f?.bags[0] && f.bags[0].days <= SOON) && " Amber: when the next bag expires."}{all.some(([, f]) => f === null) && " Counts marked ? could not be read."}</p>
+      {old.length > 0 && <p className="note out"><Trash2 size={18} aria-hidden="true" /><span>{`Expired, never offered. Take out: ${old.join(", ")}.`}</span></p>}
     </div>
   );
 }
 
-function StockCell({ group, after, readStock, onFail }: { group: Group; after: number; readStock: ReadStock; onFail: () => void }) {
-  const units = useStock(readStock, group);
-  useEffect(() => { if (units === null) onFail(); }, [units]);
-  return <li className={units === 0 ? "zero" : ""}><strong>{minus(group)}</strong>{units !== undefined && <span style={{ animationDelay: `${after}s` }}>{units ?? "?"}</span>}</li>;
+function StockCell({ group, after, readStock, onRead }: { group: Group; after: number; readStock: ReadStock; onRead: (fridge: Fridge | null) => void }) {
+  const fridge = useFridge(readStock, group), units = fridge && fridge.units;
+  useEffect(() => { if (fridge !== undefined) onRead(fridge); }, [fridge]);
+  const next = fridge?.bags[0]?.days ?? Infinity;
+  return <li className={units === 0 ? "zero" : ""}><strong>{minus(group)}</strong>{units !== undefined && <span style={{ animationDelay: `${after}s` }}>{units ?? "?"}</span>}{next <= SOON && <small>{next === 0 ? "today" : next === 1 ? "1 day" : `${next} days`}</small>}</li>;
 }

@@ -129,6 +129,13 @@ def create_app(settings: Settings | None = None, clock: Callable[[], float] = ti
         except StockDown:
             raise HTTPException(503, "The stock list cannot be read right now.")
 
+    @app.get("/api/bags/{place}")
+    async def read_bags(place: Place, group: Group, visit: str = Query("", max_length=32)) -> dict:
+        try:
+            return await stock.bags(place, group, visit)
+        except StockDown:
+            raise HTTPException(503, "The stock list cannot be read right now.")
+
     @app.get("/api/register")
     async def read_register(visit: str = Query("", max_length=32)) -> list[dict]:
         try:

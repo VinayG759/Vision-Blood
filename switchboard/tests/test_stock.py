@@ -35,21 +35,22 @@ def units(stock, place, group="AB-", visit=""):
 def test_every_place_starts_with_its_own_stock(database_urls):
     async def use(stock):
         for place, seed in SEED.items():
-            for group, n in seed["stock"].items():
+            for group, bags in seed["bags"].items():
+                n = len([days for days in bags if days >= 0])
                 assert await stock.read(place, group) == {"place": place, "name": seed["name"], "group": group, "units": n, "hoursSinceUpdate": 0}
     with_stock(database_urls, use)
 
 
 def test_two_units_of_every_group_are_somewhere():
     """The page starts at 2 units, so no visitor's first press may end in "nobody has it"."""
-    missing = [group for group in SEED["eastside"]["stock"] if max(place["stock"][group] for place in SEED.values()) < 2]
+    missing = [group for group in SEED["eastside"]["bags"] if max(len([d for d in place["bags"][group] if d >= 0]) for place in SEED.values()) < 2]
     assert missing == []
 
 
 def test_starting_again_brings_the_made_up_stock_up_to_date(database_urls):
     async def use(stock):
         db = await asyncpg.connect(database_urls["riverside"])
-        await db.execute("UPDATE stock SET units = 0 WHERE blood_group = 'A+'")
+        await db.execute("DELETE FROM bag WHERE blood_group = 'A+'")
         await db.close()
         await stock.move("riverside", "visit-e", "r4", "A+", -1)
         await stock.prepare("riverside")
@@ -70,6 +71,51 @@ def test_blood_given_leaves_one_place_and_reaches_the_other(database_urls):
         await stock.move("lakeside", "visit-a", "r1", "AB-", 2)
         assert (await units(stock, "eastside", visit="visit-a"), await units(stock, "lakeside", visit="visit-a")) == (1, 2)
         assert (await units(stock, "eastside", visit="visit-b"), await units(stock, "eastside")) == (3, 3)
+    with_stock(database_urls, use)
+
+
+def test_an_expired_bag_is_never_counted_or_offered(database_urls):
+    async def use(stock):
+        assert SEED["eastside"]["bags"]["O-"] == [-2]  # there is one in the fridge, two days too old
+        assert await units(stock, "eastside", "O-") == 0
+        fridge = await stock.bags("eastside", "O-")
+        assert (fridge["units"], fridge["bags"], len(fridge["expired"])) == (0, [], 1)
+        db = await asyncpg.connect(database_urls["eastside"])
+        await db.execute("UPDATE bag SET expires_on = current_date WHERE blood_group = 'O-'")
+        assert await units(stock, "eastside", "O-") == 1  # it may still be used on its last day
+        await db.execute("UPDATE bag SET expires_on = current_date - 1 WHERE blood_group = 'O-'")
+        assert await units(stock, "eastside", "O-") == 0
+        await db.close()
+    with_stock(database_urls, use)
+
+
+def test_the_bag_closest_to_expiry_goes_first(database_urls):
+    async def use(stock):
+        before = (await stock.bags("eastside", "AB-", "visit-f"))["bags"]
+        assert [b["days"] for b in before] == [4, 17, 29]
+        assert len({b["number"] for b in before}) == 3
+        await stock.move("eastside", "visit-f", "r5", "AB-", -2)
+        after = await stock.bags("eastside", "AB-", "visit-f")
+        assert (after["units"], after["bags"]) == (1, before[2:])
+        assert (await stock.bags("eastside", "AB-"))["bags"] == before  # another visitor still sees all three
+    with_stock(database_urls, use)
+
+
+def test_blood_that_was_received_counts_although_its_bags_are_the_givers(database_urls):
+    async def use(stock):
+        await stock.move("lakeside", "visit-g", "r6", "AB-", 2)
+        assert await stock.bags("lakeside", "AB-", "visit-g") == {"units": 2, "bags": [], "expired": []}
+    with_stock(database_urls, use)
+
+
+def test_a_database_from_before_the_bags_is_brought_up_to_date(database_urls):
+    async def use(stock):
+        db = await asyncpg.connect(database_urls["hilltop"])
+        await db.execute("DROP TABLE bag; ALTER TABLE stock ADD COLUMN units integer NOT NULL DEFAULT 7")
+        for _ in range(2):
+            await stock.prepare("hilltop")
+            assert await units(stock, "hilltop") == 2
+        await db.close()
     with_stock(database_urls, use)
 
 
@@ -98,6 +144,15 @@ def test_old_counts_say_their_age_until_the_next_count(database_urls):
         await admin.close()
         assert (await stock.read("northgate", "O+"))["hoursSinceUpdate"] == 30
         await stock.count("northgate")
+        assert (await stock.read("northgate", "O+"))["hoursSinceUpdate"] == 0
+    with_stock(database_urls, use)
+
+
+def test_a_count_made_this_very_moment_is_never_from_the_future(database_urls):
+    async def use(stock):
+        db = await asyncpg.connect(database_urls["northgate"])
+        await db.execute("UPDATE stock SET counted_at = now() + interval '1 second'")
+        await db.close()
         assert (await stock.read("northgate", "O+"))["hoursSinceUpdate"] == 0
     with_stock(database_urls, use)
 
@@ -159,6 +214,12 @@ def read(client, **q):
 
 def test_sites_read_stock_through_the_server(client):
     assert read(client).json() == {"place": "eastside", "name": "Eastside Blood Bank", "group": "AB-", "units": 3, "hoursSinceUpdate": 0}
+
+
+def test_the_banks_screen_reads_its_bags_through_the_server(client):
+    fridge = client.get("/api/bags/eastside", params={"group": "AB-"}).json()
+    assert (fridge["units"], [b["days"] for b in fridge["bags"]], fridge["expired"]) == (3, [4, 17, 29], [])
+    assert client.get("/api/bags/nowhere?group=AB-").status_code == 422
 
 
 @pytest.mark.parametrize("path", ["/api/stock/nowhere?group=AB-", "/api/stock/eastside?group=C-", "/api/stock/eastside"])

@@ -10,7 +10,7 @@ import { reportCount, type Count } from "./agents/report";
 import type { City } from "./city/city";
 import { answersFor, PLACES, type Group, type PlaceId } from "./data/places";
 import { Room } from "./room/room";
-import { Desk } from "./screens/Desk";
+import { Desk, type Fridge } from "./screens/Desk";
 import { Hospital } from "./screens/Hospital";
 
 const { site, addresses, switchboard } = JSON.parse(document.getElementById("site")!.textContent!) as { site: PlaceId; addresses: Record<PlaceId, string>; switchboard: string };
@@ -33,12 +33,12 @@ async function openRoom(): Promise<Room> {
 const engine = () => newEngine(room?.visit);
 const say = (words: string) => askOwnAgent(words, room?.visit);
 
-async function readStock(group: Group): Promise<number> {
-  const at = new URL(`${switchboard}/api/stock/${answersFor(site)}`);
+async function readStock(group: Group): Promise<Fridge> {
+  const at = new URL(`${switchboard}/api/bags/${answersFor(site)}`);
   at.search = new URLSearchParams({ group, visit: room?.visit ?? "" }).toString();
   const reply = await fetch(at);
   if (!reply.ok) throw new Error("The stock list cannot be read right now.");
-  return (await reply.json()).units;
+  return reply.json();
 }
 
 async function readRegister(): Promise<Count[]> {

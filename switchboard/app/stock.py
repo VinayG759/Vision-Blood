@@ -45,21 +45,38 @@ class Stock:
                 await db.execute("INSERT INTO place VALUES ($1, $2, $3, $4, $5, $6)", place, seed["name"], seed["kind"], seed["address"], seed["phone"], seed.get("beds"))
                 await db.executemany("INSERT INTO staff VALUES ($1, $2, $3)", seed["staff"])
                 await db.executemany("INSERT INTO equipment VALUES ($1, $2, $3)", seed["equipment"])
-            await db.executemany("INSERT INTO stock (blood_group, units) VALUES ($1, $2) ON CONFLICT (blood_group) DO UPDATE SET units = excluded.units", seed["stock"].items())
+            await db.executemany("INSERT INTO stock (blood_group) VALUES ($1) ON CONFLICT DO NOTHING", [(group,) for group in seed["bags"]])
+            bags = [(group, days) for group, all_days in seed["bags"].items() for days in all_days]
+            await db.execute("DELETE FROM bag")
+            await db.executemany("INSERT INTO bag VALUES ($1, $2, current_date + $3::int)",
+                                 [(f"{place[0].upper()}-{1001 + i}", group, days) for i, (group, days) in enumerate(bags)])
 
     async def read(self, place: str, group: str, visit: str = "") -> dict:
         try:
             await self._save(place)
             row = await (await self._pool(place)).fetchrow(
-                """SELECT p.name, greatest(0, s.units + coalesce((SELECT sum(m.units) FROM stock_move m
+                """SELECT p.name, greatest(0, (SELECT count(*) FROM bag b WHERE b.blood_group = s.blood_group AND b.expires_on >= current_date) + coalesce((SELECT sum(m.units) FROM stock_move m
                           WHERE m.visit = $2 AND m.blood_group = s.blood_group), 0))::int AS units,
-                          floor(extract(epoch FROM now() - s.counted_at) / 3600)::int AS hours
+                          greatest(0, floor(extract(epoch FROM now() - s.counted_at) / 3600))::int AS hours
                    FROM stock s, place p WHERE s.blood_group = $1""", group, visit)
         except UNREACHABLE as e:
             raise StockDown(place) from e
         if row is None:
             raise StockDown(f"{place} has no count for {group}")
         return {"place": place, "name": row["name"], "group": group, "units": row["units"], "hoursSinceUpdate": row["hours"]}
+
+    async def bags(self, place: str, group: str, visit: str = "") -> dict:
+        """For the place's own staff: the bags in date, the one closest to expiry first, and the numbers of the expired ones.
+        What this visitor's bank gave away went in that order. Received units are counted, but their bags are the giver's."""
+        units = (await self.read(place, group, visit))["units"]
+        try:
+            pool = await self._pool(place)
+            rows = await pool.fetch("SELECT number, expires_on - current_date AS days FROM bag WHERE blood_group = $1 ORDER BY expires_on, number", group)
+            given = await pool.fetchval("SELECT coalesce(-sum(units), 0)::int FROM stock_move WHERE visit = $1 AND blood_group = $2 AND units < 0", visit, group)
+        except UNREACHABLE as e:
+            raise StockDown(place) from e
+        good = [{"number": r["number"], "days": r["days"]} for r in rows if r["days"] >= 0]
+        return {"units": units, "bags": good[given:], "expired": [r["number"] for r in rows if r["days"] < 0]}
 
     async def move(self, place: str, visit: str, request_id: str, group: str, change: int) -> None:
         """What one request changes in one place's stock; 0 takes it back. Repeating this is safe.

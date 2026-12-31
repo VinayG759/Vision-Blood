@@ -34,6 +34,11 @@ try {
   await shot("connect");
   await press(phone, "Start shift");
   await title(phone, "You are on shift");
+  await phone.getByText("Take out: O− bag").waitFor();
+  for (const width of [1024, 1201, 1365, 1366, 360, 390]) {
+    await phone.setViewportSize({ width, height: 844 });
+    if (!(await phone.evaluate(() => [...document.querySelectorAll(".stock li")].every((e) => e.scrollWidth <= e.clientWidth)))) throw new Error(`a stock count is cut off at ${width}`);
+  }
   await press(laptop, "Back");
   await laptop.waitForTimeout(10_000); // a shift starts long before an emergency, and the voice is made ready in its first seconds
   await press(laptop, "Find blood now");
@@ -42,6 +47,7 @@ try {
   times.pressToAlarm = (Date.now() - pressed) / 1000;
   await laptop.getByText("They’ll call you in a minute").waitFor();
   await phone.locator(".agent").waitFor();
+  await phone.getByRole("list", { name: "Give these bags first" }).getByText("expires in 4 days").waitFor();
   await shot("alarm");
   await press(phone, /^Call/);
   await title(laptop, "Eastside is calling");

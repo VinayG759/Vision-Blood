@@ -13,7 +13,7 @@ from .stock import COUNT_EVERY, RETRY_AFTER, UNREACHABLE
 
 DB = Path(__file__).parents[1] / "db"
 SCHEMA = (DB / "register.sql").read_text(encoding="utf-8")
-BANKS = {place: seed["stock"] for place, seed in json.loads((DB / "places.json").read_text(encoding="utf-8")).items() if seed["kind"] == "bank"}
+BANKS = {place: {group: sum(days >= 0 for days in bags) for group, bags in seed["bags"].items()} for place, seed in json.loads((DB / "places.json").read_text(encoding="utf-8")).items() if seed["kind"] == "bank"}
 MORNING = "now() - interval '6 hours'"
 log = logging.getLogger(__name__)
 

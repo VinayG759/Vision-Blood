@@ -1,4 +1,4 @@
-:root { --ink: #0b1e2d; --red: #c5221a; --green: #1fbf6e; --deep: #04220f; --ice: #d7ecf6; --mute: #46596a; --big: "Barlow Condensed", Barlow, sans-serif; }
+:root { --ink: #0b1e2d; --red: #c5221a; --green: #1fbf6e; --deep: #04220f; --ice: #d7ecf6; --mute: #46596a; --amber: #ffc648; --big: "Barlow Condensed", Barlow, sans-serif; }
 * { box-sizing: border-box; }
 body { margin: 0; background: #16293b; color: var(--ink); font: 400 17px/1.35 Barlow, system-ui, sans-serif; }
 h1, p, ul { margin: 0; padding: 0; list-style: none; }

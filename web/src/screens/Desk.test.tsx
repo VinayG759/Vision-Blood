@@ -37,8 +37,10 @@ const listing = (told: { place: string; group: string; units: number; minutesAgo
   Object.entries(units).map(([group, n]) => told.find((t) => t.place === place && t.group === group) ?? { place, group, units: n, minutesAgo: 360 }));
 
 function open(site: PlaceId = "eastside", theRoom: typeof room | null = room) {
-  render(<Desk site={site} room={theRoom as never} readStock={readStock as (g: Group) => Promise<number>} report={report as DeskProps["report"]} readRegister={readRegister as DeskProps["readRegister"]} say={say as (w: string) => Promise<string>} addresses={{ lakeside: "https://l.test", eastside: "https://e.test" }} visit={visit} openCity={async () => city as never} />);
+  render(<Desk site={site} room={theRoom as never} readStock={readStock as DeskProps["readStock"]} report={report as DeskProps["report"]} readRegister={readRegister as DeskProps["readRegister"]} say={say as (w: string) => Promise<string>} addresses={{ lakeside: "https://l.test", eastside: "https://e.test" }} visit={visit} openCity={async () => city as never} />);
 }
+/** That many bags in date. The first ones expire on the given days, the others much later. */
+const fridge = (n: number, days: number[] = [], expired: string[] = []) => ({ units: n, bags: Array.from({ length: n }, (_, i) => ({ number: `E-${1001 + i}`, days: days[i] ?? 20 + i })), expired });
 async function onShift(...requests: BloodRequest[]) {
   now = live(requests);
   open(requests[0]?.to);
@@ -53,7 +55,7 @@ beforeEach(() => {
   say = vi.fn(async () => "Lakeside needs 2 units of AB negative and we have 3. Please call them now.");
   report = vi.fn(async (group: Group) => ({ place: "eastside", group, units: 1, minutesAgo: 0 }));
   readRegister = vi.fn(async () => listing());
-  readStock = vi.fn(async (group: Group) => units[group]!);
+  readStock = vi.fn(async (group: Group) => fridge(units[group]!));
   vibrate = vi.fn();
   release = vi.fn(async () => {});
   wakeLock = vi.fn(async () => ({ release }));
@@ -101,11 +103,43 @@ test("a hospital's staff screen has no box: its agent is on the hospital's own p
 });
 
 test("shows its own stock on shift, and a count that cannot be read is never a zero", async () => {
-  readStock.mockImplementation(async (g: Group) => { if (g === "AB-") throw new Error("down"); return units[g]!; });
+  readStock.mockImplementation(async (g: Group) => { if (g === "AB-") throw new Error("down"); return fridge(units[g]!); });
   await onShift();
   const cells = screen.getAllByRole("listitem").map((li) => li.textContent);
   expect(cells).toEqual(["A+5", "A−2", "B+6", "B−1", "AB+4", "AB−?", "O+8", "O−0"]);
   expect(screen.getByText(/could not be read/)).toBeTruthy();
+});
+
+test("the stock list says what expires within a week, and which bags must come out", async () => {
+  readStock.mockImplementation(async (g: Group) => g === "AB-" ? fridge(3, [4, 4]) : g === "B-" ? fridge(1, [0]) : g === "O-" ? fridge(0, [], ["E-1030"]) : fridge(units[g]!));
+  await onShift();
+  const cells = screen.getAllByRole("listitem").map((li) => li.textContent);
+  expect(cells).toEqual(["A+5", "A−2", "B+6", "B−1today", "AB+4", "AB−34 days", "O+8", "O−0"]);
+  expect(screen.getByText("Expired, never offered. Take out: O− bag E-1030.")).toBeTruthy();
+});
+
+test("the alarm says which bags to give first, and so do the next steps until they are packed", async () => {
+  readStock.mockImplementation(async (g: Group) => fridge(units[g]!, [1, 17, 29]));
+  await onShift(request());
+  const first = () => screen.getByRole("list", { name: "Give these bags first" }).textContent;
+  expect(first()).toBe("E-1001expires tomorrowE-1002expires in 17 days");
+  await tell(live([request("confirmed")]));
+  await painted();
+  expect(first()).toContain("E-1001");
+  expect(screen.getByText("Closest to expiry first. Check each bag before it leaves.")).toBeTruthy();
+  await tell(live([request("collecting")]));
+  await painted();
+  expect(first()).toContain("E-1002");
+  await tell(live([request("on_the_way")]));
+  await painted();
+  expect(screen.queryByRole("list", { name: "Give these bags first" })).toBeNull();
+});
+
+test("without the bag list the alarm works as before", async () => {
+  readStock.mockRejectedValue(new Error("down"));
+  await onShift(request());
+  expect(title()).toBe("AB− needed now");
+  expect(screen.queryByRole("list", { name: "Give these bags first" })).toBeNull();
 });
 
 test("the shift starts even when the microphone and the wake lock are refused", async () => {
@@ -211,7 +245,7 @@ test("from the call to the delivery", async () => {
   expect(send).toHaveBeenLastCalledWith("a1", "on_the_way");
   await tell(live([request("on_the_way")]));
   expect(title()).toBe("On the way to Lakeside");
-  readStock.mockResolvedValue(1);
+  readStock.mockResolvedValue(fridge(1));
   await tell(live([request("received")]));
   expect(title()).toBe("Lakeside received it");
   expect(screen.getByText("Thank you. You have 1 unit of AB− left.")).toBeTruthy();
@@ -278,7 +312,7 @@ test("opened without a hospital's link, it says that nothing can ring here", asy
 });
 
 test("the register passes it on to Hilltop, then confirms with the hospital", async () => {
-  readStock.mockResolvedValue(2);
+  readStock.mockResolvedValue(fridge(2));
   say.mockResolvedValue("Lakeside Hospital needs 2 units of AB- and Hilltop Blood Bank has 2, please call now.");
   await onShift(request("sent", { to: "register", for_place: "hilltop" }));
   expect(title()).toBe("Call Hilltop now");
@@ -330,7 +364,7 @@ test("while the voice is connecting it says so", async () => {
 
 test("after a delivery the bank's agent tells the register, and the receipt is shown", async () => {
   await onShift(request("on_the_way"));
-  readStock.mockResolvedValue(1);
+  readStock.mockResolvedValue(fridge(1));
   let done!: (r: unknown) => void;
   report.mockImplementation(() => new Promise((ok) => { done = ok; }));
   expect(report).not.toHaveBeenCalled();
