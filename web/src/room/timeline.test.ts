@@ -34,6 +34,10 @@ test("Hilltop has no website: the register is told and calls, and the hospital c
   expect(timeline([r], "a1").map((s) => s.words)).toEqual(["The agents found it at Hilltop", "The register’s alarm rang", "The register called you", "You answered", "You went to collect it", "Received"]);
 });
 
+test("the register's update comes last, timed from the delivery", () => {
+  expect(told(timeline([request()], "a1", 4_000, 5_200)).at(-1)).toEqual(["Eastside’s agent updated the register", 99_200]);
+});
+
 test("a step that never happened is left out", () => {
   expect(timeline([request({ times: { sent: T, received: T + 9 } })], "a1").map((s) => s.words)).toEqual(["The agents found it at Eastside", "Received"]);
 });

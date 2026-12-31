@@ -40,6 +40,18 @@ export class Line {
     this.dim = 1;
     this.goal = 1;
     this.size = 1;
+    this.voice = null; // during a call: how loud each dot is, newest first
+    this.since = 0;
+  }
+  /** The loudness of the call right now, 0 to 1. It travels along the line, dot by dot. Null ends it. */
+  hear(level, dt) {
+    if (level === null) { this.voice = null; return; }
+    this.voice ??= new Array(this.n).fill(0);
+    this.since += dt;
+    if (this.since < 0.045) return;
+    this.since = 0;
+    this.voice.unshift(Math.sqrt(level));
+    this.voice.length = this.n;
   }
   tick(t, dt, distance, still) {
     if (this.u < 1) {
@@ -56,7 +68,8 @@ export class Line {
       z = Math.max(0.42, Math.min(1.35, distance / 110));
     for (let i = 0; i < this.n; i++) {
       const w = (i + f) / this.n,
-        e = w <= this.u ? this.size * this.dim * z * Math.min(1, w * 8, (1 - w) * 8 + 0.2) : 0;
+        loud = this.voice ? 0.7 + 1.4 * this.voice[i] : 1,
+        e = w <= this.u ? this.size * loud * this.dim * z * Math.min(1, w * 8, (1 - w) * 8 + 0.2) : 0;
       dum.position.copy(this.pt[Math.min(this.n * 4, Math.round(w * this.n * 4))]);
       dum.rotation.set(0, 0, 0);
       dum.scale.setScalar(Math.max(0.0001, e));

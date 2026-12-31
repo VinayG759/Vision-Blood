@@ -15,7 +15,7 @@ export interface SitesProps {
 }
 
 const list = (addresses: SitesProps["addresses"]) => Object.entries(addresses) as [PlaceId, string][];
-const linkTo = (address: string, room: SitesProps["room"]) => `${new URL("/", address)}${room ? `?room=${room.code}&visit=${room.visit}` : ""}`;
+export const linkTo = (address: string, room: SitesProps["room"]) => `${new URL("/", address)}${room ? `?room=${room.code}&visit=${room.visit}` : ""}`;
 
 /** The name of this site. While it is free to leave, pressing the name lists all the others. */
 export function SiteName({ here, addresses, room, free }: SitesProps & { free: boolean }) {

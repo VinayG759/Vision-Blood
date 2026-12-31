@@ -37,11 +37,20 @@ header { position: absolute; inset: 0 0 auto; display: flex; justify-content: sp
 .label.over { z-index: 3; box-shadow: 0 0 0 4px #3aa6dd; }
 .label.hot { background: var(--red); color: #fff; }
 .label.hot::after { border-top-color: var(--red); }
+.label.news { z-index: 2; }
+.on-call { position: absolute; left: 0; top: 0; z-index: 2; display: flex; align-items: center; gap: 9px; padding: 8px 15px; border-radius: 6px; pointer-events: none; background: var(--green); color: var(--deep); font-size: 20px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.on-call[hidden] { display: none; }
+.on-call.no-voice { background: #44586a; color: #fff; font-size: 17px; }
+.roll { display: inline-block; height: 1.25em; overflow: hidden; vertical-align: bottom; }
+.roll > span { display: flex; flex-direction: column; transform: translateY(calc(var(--steps) * -1.25em)); animation: roll 1s 0.6s cubic-bezier(0.5, 0, 0.15, 1.1) backwards; }
+.roll i { height: 1.25em; font-style: normal; font-weight: 700; }
 
 /* a short city has room for the names only */
 @container (max-height: 380px) {
-  .label:not(.near, .over) { padding: 4px 9px; font-size: 0; }
-  .label:not(.near) b { font-size: 14px; }
+  .label:not(.near, .over, .news) { padding: 4px 9px; font-size: 0; }
+  .label:not(.near, .news) b { font-size: 14px; }
+  .label.near { padding: 6px 14px; font-size: 16px; }
+  .label.near b { font-size: 18px; }
 }
 
 .band { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 22px 28px 12px; background: var(--ice); }
@@ -105,6 +114,7 @@ h1 { font: 700 clamp(44px, 4.5vw, 62px) / 1 var(--big); text-wrap: balance; }
 .word { display: inline-block; animation: blurText 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
 @keyframes blurText { from { opacity: 0; filter: blur(10px); transform: translateY(-18px); } }
 .cards li, .phones li { animation: animatedList 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.25) backwards; }
+@keyframes roll { from { transform: none; } }
 @keyframes animatedList { from { opacity: 0; transform: scale(0.86) translateY(14px); } }
 .draw path { stroke-dasharray: 30; animation: statusMark 0.5s cubic-bezier(0.23, 1, 0.32, 1) backwards; }
 @keyframes statusMark { from { stroke-dashoffset: 30; } }

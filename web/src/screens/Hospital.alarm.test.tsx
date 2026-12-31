@@ -28,8 +28,9 @@ class FakeRoom {
   step(id: string, state: Step) { this.tell({ requests: this.now.requests.map((r) => (r.id === id ? { ...r, state, times: { ...r.times, [state]: Date.now() } } : r)) }); }
   send(id: string, event: string) { this.sent.push(`${id} ${event}`); return true; }
   signal() { return true; }
-  signalled = (_id: string, _data: unknown) => {};
-  onSignal(l: (id: string, data: unknown) => void) { this.signalled = l; return () => {}; }
+  private ears = new Set<(id: string, data: unknown) => void>();
+  signalled(id: string, data: unknown) { [...this.ears].forEach((l) => l(id, data)); }
+  onSignal(l: (id: string, data: unknown) => void) { this.ears.add(l); return () => { this.ears.delete(l); }; }
   wired = (_message: unknown) => {};
   onWire(l: (message: any) => void) { this.wired = l; return () => {}; }
   async ice() { return []; }
@@ -56,7 +57,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   room = new FakeRoom();
   finder = { search: vi.fn(async (_g, _u, on) => { tell = (e) => act(() => on(e)); }), cancel: vi.fn(), next: vi.fn() };
-  city = Object.fromEntries(["setHome", "open", "rest", "need", "ask", "reply", "highlight", "none", "ring", "talk", "ride", "guest", "reset", "destroy", "speed"].map((k) => [k, vi.fn()])) as typeof city;
+  city = Object.fromEntries(["setHome", "open", "rest", "need", "ask", "reply", "highlight", "none", "ring", "talk", "ride", "guest", "reset", "destroy", "speed", "arrived", "report", "voice"].map((k) => [k, vi.fn()])) as typeof city;
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -149,6 +150,60 @@ test("a call stops the clock, and the city follows it to the end", async () => {
   room.step("r1", "received");
   press("New request");
   expect(screen.getByRole("heading", { name: "Which blood do you need?" })).toBeTruthy();
+});
+
+/** Eastside had 3, was asked for 2, and they have arrived. */
+async function received() {
+  await eastside();
+  for (const step of ["alarm_on", "calling", "talking", "confirmed", "on_the_way", "received"] as Step[]) room.step("r1", step);
+}
+const says = (did: string, more: object = {}) => act(() => room.signalled("r1", { type: "agent", did, words: "", ...more }));
+
+test("after the delivery the city shows the bank's agent telling the register, and the count only when it is confirmed", async () => {
+  await received();
+  expect(city.arrived).toHaveBeenCalledWith("eastside", 2, 1);
+  expect(screen.queryByRole("link", { name: "See the register" })).toBeNull();
+  says("telling_register");
+  expect(city.report).toHaveBeenLastCalledWith("eastside", "AB−", "telling");
+  expect(screen.queryByText(/updated the register/)).toBeNull();
+  says("told_register", { words: "1 unit of AB−", units: 1 });
+  expect(city.report).toHaveBeenLastCalledWith("eastside", "AB−", { units: 1, had: 3 });
+  expect(screen.getAllByRole("listitem").at(-1)!.textContent).toMatch(/^Eastside’s agent updated the register[\d.]+ s$/);
+  const link = screen.getByRole("link", { name: "See the register" });
+  expect(link.getAttribute("href")).toBe("https://reg.test/?room=abcd1234&visit=v1");
+  expect(link.getAttribute("target")).toBe("_blank"); // the record on this page stays
+  press("New request");
+  expect(screen.queryByRole("link", { name: "See the register" })).toBeNull();
+});
+
+test("a register that did not get the count is said, and a second try that works replaces it", async () => {
+  await received();
+  says("telling_register");
+  says("register_failed");
+  expect(city.report).toHaveBeenLastCalledWith("eastside", "AB−", "failed");
+  expect(screen.getByText("The register did not get Eastside’s new count.")).toBeTruthy();
+  says("telling_register");
+  says("told_register", { words: "1 unit of AB−", units: 1 });
+  expect(screen.queryByText(/did not get/)).toBeNull();
+  expect(screen.getByText("Eastside’s agent updated the register")).toBeTruthy();
+});
+
+test("a count that is no number is not believed", async () => {
+  await received();
+  says("told_register", { words: "lots", units: "lots" });
+  expect(city.report).not.toHaveBeenCalled();
+  expect(screen.queryByText(/updated the register/)).toBeNull();
+});
+
+test("the city hears how the voice of the call is doing, and when it is over", async () => {
+  await eastside();
+  for (const step of ["alarm_on", "calling", "talking"] as Step[]) room.step("r1", step);
+  expect(city.voice).toHaveBeenLastCalledWith("eastside", expect.objectContaining({ state: "connecting", level: expect.any(Function) }));
+  await act(async () => { room.signalled("r1", { type: "text" }); await Promise.resolve(); });
+  await act(async () => { vi.advanceTimersByTime(60_000); });
+  expect(city.voice).toHaveBeenLastCalledWith("eastside", expect.objectContaining({ state: "none" }));
+  room.step("r1", "confirmed");
+  expect(city.voice).toHaveBeenLastCalledWith("eastside", null);
 });
 
 test("the record afterwards starts at the press and includes the place that did not call", async () => {
@@ -359,7 +414,7 @@ test("what the bank's agent tells its staff and the register is shown as it wrot
   act(() => room.signalled("r1", { type: "agent", did: "told_staff", words: "Lakeside needs 2 units. Please call now." }));
   const lane = () => screen.getByRole("button", { name: /^Eastside/ }).textContent;
   expect(lane()).toContain("Lakeside needs 2 units. Please call now.");
-  act(() => room.signalled("r1", { type: "agent", did: "told_register", words: "1 unit of AB−" }));
+  act(() => room.signalled("r1", { type: "agent", did: "told_register", words: "1 unit of AB−", units: 1 }));
   expect(lane()).toContain("Told the register: 1 unit of AB−");
   act(() => room.signalled("r1", { type: "agent", did: "chose", words: "made up" })); // the other side may only say these two things
   act(() => room.signalled("someone else", { type: "agent", did: "told_staff", words: "made up" }));

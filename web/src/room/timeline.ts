@@ -1,7 +1,7 @@
 import { PLACES } from "../data/places";
 import type { BloodRequest, Step } from "./room";
 
-export interface Moment { step: Step | "pressed"; words: string; at: number; /** Milliseconds since the first moment. */ after: number }
+export interface Moment { step: Step | "pressed" | "reported"; words: string; at: number; /** Milliseconds since the first moment. */ after: number }
 
 /** The request and, before it, the places that were told for the same need but did not call. */
 function told(requests: BloodRequest[], id: string): BloodRequest[] {
@@ -15,8 +15,9 @@ function told(requests: BloodRequest[], id: string): BloodRequest[] {
 }
 
 /** What happened, in order. The times are the server's, so both sides and a reloaded page tell the same story.
- *  `foundAfter`: how long the search took on this page. It is not known after a reload. */
-export function timeline(requests: BloodRequest[], id: string, foundAfter?: number): Moment[] {
+ *  `foundAfter`: how long the search took on this page. It is not known after a reload.
+ *  `reportedAfter`: how long after the delivery the register confirmed the bank's new count, seen from this page. */
+export function timeline(requests: BloodRequest[], id: string, foundAfter?: number, reportedAfter?: number): Moment[] {
   const moments: Omit<Moment, "after">[] = [];
   told(requests, id).forEach((r, i) => {
     const holder = PLACES[r.for_place].short, caller = r.to === "register" ? "The register" : holder;
@@ -33,6 +34,8 @@ export function timeline(requests: BloodRequest[], id: string, foundAfter?: numb
     ];
     for (const [step, said] of words) if (r.times[step]) moments.push({ step, words: said, at: r.times[step] });
   });
+  const last = requests.find((r) => r.id === id);
+  if (reportedAfter !== undefined && last?.times.received) moments.push({ step: "reported", words: `${PLACES[last.for_place].short}’s agent updated the register`, at: last.times.received + reportedAfter });
   return moments.map((m) => ({ ...m, after: m.at - moments[0]!.at }));
 }
 

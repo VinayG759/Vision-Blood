@@ -440,5 +440,5 @@ test("the hospital is sent what our agent wrote to the staff and to the register
   await tell(live([request("on_the_way")]));
   await tell(live([request("received")]));
   await painted();
-  expect(sent().slice(1)).toEqual([{ type: "agent", did: "told_register", words: "1 unit of AB−" }]);
+  expect(sent().slice(1)).toEqual([{ type: "agent", did: "telling_register", words: "" }, { type: "agent", did: "told_register", words: "1 unit of AB−", units: 1 }]);
 });

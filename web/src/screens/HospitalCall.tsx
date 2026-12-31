@@ -1,6 +1,7 @@
-import { BellRing, Bike, Bot, Check, CircleCheck, CircleHelp, Hourglass, MicOff, Package, Phone, PhoneCall, PhoneMissed, PhoneOff, Pointer, WifiOff, type LucideIcon } from "lucide-react";
+import { BellRing, Bike, Bot, Check, CircleCheck, CircleHelp, Hourglass, Landmark, MicOff, Package, Phone, PhoneCall, PhoneMissed, PhoneOff, Pointer, WifiOff, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { wakeSound } from "../city/sound";
+import type { CallVoice } from "../city/city";
 import { km, PLACES } from "../data/places";
 import { WORDS } from "../room/call";
 import type { BloodRequest, Room, RoomNow, Step, StepEvent } from "../room/room";
@@ -16,6 +17,12 @@ export interface HospitalCallProps {
   have?: number;
   /** How long the search took, in milliseconds. Not known after a reload. */
   foundAfter?: number;
+  /** What this page has heard of the bank's agent telling the register. `after`: milliseconds since the delivery. */
+  register?: { state: "telling" | "failed" } | { state: "told"; after: number };
+  /** Where the register can be seen, once it has the count. */
+  registerLink?: string;
+  /** How the call's voice is doing, and null when it is over, so the city can show it. */
+  onVoice?: (voice: CallVoice | null) => void;
   /** Each new step, so the city can follow. */
   onStep?: (step: Step) => void;
   /** New request was pressed. */
@@ -25,7 +32,7 @@ export interface HospitalCallProps {
 const clock = (at: number) => new Date(at).toLocaleTimeString("en-GB");
 
 /** The hospital's side from the ringing until the blood is here. Before that it shows nothing. */
-export function HospitalCall({ request, room, have, foundAfter, onStep, onDone }: HospitalCallProps) {
+export function HospitalCall({ request, room, have, foundAfter, register, registerLink, onVoice, onStep, onDone }: HospitalCallProps) {
   const [now, setNow] = useState<RoomNow>({ link: "live", requests: [request], present: [] });
   useEffect(() => room.on(setNow), [room]);
   const r = now.requests.find((one) => one.id === request.id) ?? request;
@@ -35,6 +42,12 @@ export function HospitalCall({ request, room, have, foundAfter, onStep, onDone }
   useEffect(() => onStep?.(r.state), [r.state]);
 
   const voice = useCall(room, r, "hospital");
+  const talk = voice?.call, state = voice?.now.voice, since = voice?.now.since;
+  useEffect(() => {
+    if (!talk || !state) return;
+    onVoice?.({ state, since, level: () => talk.level() });
+  }, [talk, state, since]);
+  useEffect(() => { if (talk) return () => onVoice?.(null); }, [talk]);
   useRinging(r.state === "calling" && !lost, phoneRings, 2200);
 
   const { phone } = PLACES[r.to], holder = PLACES[r.for_place], far = km(r.from, r.for_place);
@@ -89,10 +102,10 @@ export function HospitalCall({ request, room, have, foundAfter, onStep, onDone }
         actions={<>{gotIt}{callThem("quiet")}{never}</>} />;
 
     case "received": {
-      const moments = timeline(now.requests, r.id, foundAfter), rang = moments.find((m) => m.step === "alarm_on");
+      const moments = timeline(now.requests, r.id, foundAfter, register?.state === "told" ? register.after : undefined), rang = moments.find((m) => m.step === "alarm_on");
       return <Panel key="got" tone="good" title={<Words>Blood received</Words>} line={foundAfter !== undefined && rang && `The alarm rang ${lasted(rang.after)} after the press`}
-        sub={`${what} from ${holder.name}, ${far} km away.`} middle={<Timeline moments={moments} />}
-        actions={<button className="main" onClick={onDone}>New request</button>} />;
+        sub={`${what} from ${holder.name}, ${far} km away.`} middle={<><Timeline moments={moments} />{register?.state === "failed" && <p role="status">{`The register did not get ${holder.short}’s new count.`}</p>}</>}
+        actions={<><button className="main" onClick={onDone}>New request</button>{register?.state === "told" && registerLink && <a className="quiet" href={registerLink} target="_blank" rel="noreferrer"><Landmark aria-hidden="true" />See the register</a>}</>} />;
     }
 
     case "not_needed":
@@ -104,7 +117,7 @@ export function HospitalCall({ request, room, have, foundAfter, onStep, onDone }
   }
 }
 
-const ICONS: Partial<Record<Moment["step"], LucideIcon>> = { pressed: Pointer, sent: Bot, alarm_on: BellRing, calling: PhoneCall, talking: Phone, moved_on: PhoneMissed, on_the_way: Bike, collecting: Package, received: Check };
+const ICONS: Partial<Record<Moment["step"], LucideIcon>> = { pressed: Pointer, sent: Bot, alarm_on: BellRing, calling: PhoneCall, talking: Phone, moved_on: PhoneMissed, on_the_way: Bike, collecting: Package, received: Check, reported: Landmark };
 
 /** Every step with its time: the clock for the first one, then how long after it (React Bits, Animated List). */
 function Timeline({ moments }: { moments: Moment[] }) {

@@ -16,6 +16,20 @@ const PIXELS = [1.5, 1, 0.75, 0.55];
 const RED = 0xff4436;
 const DAY = new T.Color(0x9db8d8);
 const HUSH = new T.Color(0x5a7294);
+/** Lucide's phone. The city draws its own labels, so the icon is written out here. */
+const PHONE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"/></svg>';
+/** A number that rolls from the old to the new one (React Bits, Counter). */
+function roll(from, to) {
+  const window = document.createElement("span"), column = document.createElement("span"), step = from < to ? 1 : -1;
+  window.className = "roll";
+  for (let n = from; ; n += step) {
+    column.append(Object.assign(document.createElement("i"), { textContent: n }));
+    if (n === to) break;
+  }
+  column.style.setProperty("--steps", String(Math.abs(to - from)));
+  window.append(column);
+  return window;
+}
 
 export function createCity(host) {
   const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -43,6 +57,7 @@ export function createCity(host) {
   let home = sites.lakeside;
   let best = null;
   let ride = null;
+  let call = null; // while two are on the phone: the line between them and how its voice is doing
   let idle = true;
   let resting = false;
   let lines = {};
@@ -54,6 +69,11 @@ export function createCity(host) {
     p.lab = document.createElement("div");
     host.append(p.lab);
   }
+  const badge = document.createElement("div");
+  badge.className = "on-call";
+  badge.hidden = true;
+  badge.innerHTML = `${PHONE}<span></span>`;
+  host.append(badge);
   function label(p, sub, look = "") {
     p.said = { sub, look };
     write(p);
@@ -61,7 +81,7 @@ export function createCity(host) {
   function write(p) {
     const name = document.createElement("b");
     name.textContent = p === home ? `You, ${p.s}` : p.s;
-    p.lab.replaceChildren(name, p === over ? invite(p) : p.said.sub);
+    p.lab.replaceChildren(name, ...(p === over ? [invite(p)] : [p.said.sub].flat()));
     p.lab.className = `label ${p.said.look}${p === over ? " over" : ""}`;
   }
 
@@ -157,8 +177,9 @@ export function createCity(host) {
   }
 
   function fit() {
-    W = host.clientWidth || 1;
-    H = host.clientHeight || 1;
+    if (!host.clientWidth || !host.clientHeight) return; // hidden: the last view stays right for when it is back
+    W = host.clientWidth;
+    H = host.clientHeight;
     renderer?.setPixelRatio(Math.min(devicePixelRatio, PIXELS[tier]));
     renderer?.setSize(W, H, false);
     cam.aspect = W / H;
@@ -229,7 +250,7 @@ export function createCity(host) {
     }
   }
   function drawRide(t, dt, moving) {
-    ride.u = moving ? Math.min(1, ride.u + (dt * 7) / ride.length) : 1;
+    ride.u = moving ? Math.min(1, ride.u + (dt * (ride.there ? 40 : 7)) / ride.length) : 1;
     const at = along(ride.route, ride.u);
     bike.position.copy(at.p);
     const turn = Math.atan2(at.d.x, at.d.z) - bike.rotation.y;
@@ -242,17 +263,37 @@ export function createCity(host) {
     }
     bike.scale.setScalar(1.3 * Math.max(1, view.d / 60));
     pose(bike.who, t, dt);
+    if (ride.u === 1) ride.there?.();
+  }
+  /** The dots carry the real sound of the call, and the time floats over the middle of the line. */
+  function drawCall(dt) {
+    const { line, voice } = call, live = voice.state === "live";
+    line.hear(live ? voice.level() : 0, dt);
+    line.o.material.color.set(voice.state === "none" ? 0x9fb2c1 : GREEN);
+    badge.classList.toggle("no-voice", voice.state === "none");
+    const seconds = live ? Math.floor((Date.now() - voice.since) / 1000) : 0;
+    const words = live ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : voice.state === "none" ? "No voice, agreeing by tapping" : "Connecting…";
+    if (badge.lastChild.textContent !== words) badge.lastChild.textContent = words;
   }
   /** Labels sit above their buildings and move out of each other's way, the important ones first. */
   function placeLabels() {
     const taken = [];
+    if (call) {
+      v.copy(call.line.q.getPoint(0.5)).project(cam);
+      const w = badge.offsetWidth / 2 + 8, h = badge.offsetHeight;
+      const x = Math.max(w, Math.min(W - w, ((v.x + 1) / 2) * W)), y = Math.max(h + (W > 800 ? 66 : 8), ((1 - v.y) / 2) * H + h / 2);
+      badge.style.transform = `translate(${x}px,${y}px) translate(-50%,-100%)`;
+      taken.push({ x, y, w, h });
+    }
     for (const p of [...drawn].sort((a, b) => (b === home || b === best) - (a === home || a === best))) {
       v.set(p.x, p.top + (p.bags ? 2.4 + 1.6 * p.bags.scale.x : 0.7), p.z).project(cam);
       const w = p.lab.offsetWidth / 2 + 8, h = p.lab.offsetHeight;
       let x = ((v.x + 1) / 2) * W, y = ((1 - v.y) / 2) * H - 10;
-      const hidden = v.z > 1 || x < -30 || x > W + 30 || y < -10 || y > H + 60 || (shot.places.length < 3 && !shot.places.includes(p));
+      const hidden = v.z > 1 || x < -30 || x > W + 30 || y < -10 || y > H + 60 || (shot.places.length < 4 && !shot.places.includes(p));
       x = Math.max(w, Math.min(W - w, x));
-      y = Math.max(h + (W > 800 ? 66 : 8), y);
+      // the name and the switch above the city need the corners, and before a request its whole width
+      const under = W > 800 && (idle || x - w < 250 || x + w > W - 310) ? 66 : 8;
+      y = Math.max(h + under, y);
       if (!hidden) {
         for (const b of taken) {
           if (Math.abs(b.x - x) < b.w + w - 6 && y > b.y - b.h - 6 && y - h < b.y + 6) y = b.y - b.h - 14 > h + 66 ? b.y - b.h - 14 : b.y + h + 14;
@@ -299,7 +340,7 @@ export function createCity(host) {
     for (const [m, f] of cityX) m.color.copy(cityM.color).multiplyScalar(f);
     for (const p of drawn) drawPlace(p, t, dt, view.d < 130, moving);
     if (best) beam.position.set(best.x, beam.position.y, best.z);
-    beam.material.opacity += ((best && !ride ? 0.85 : 0) - beam.material.opacity) * Math.min(1, dt * 5);
+    beam.material.opacity += ((best && (!ride || best === sites.register) ? 0.85 : 0) - beam.material.opacity) * Math.min(1, dt * 5);
     beam.visible = beam.material.opacity > 0.02;
     for (const c of cars) {
       const q = (((moving ? t * c.v : 0) + c.o) % 170) - 80;
@@ -307,6 +348,7 @@ export function createCity(host) {
     }
     lamps.forEach((l, i) => l.material.color.set(!moving || Math.sin(t * 10 + i * Math.PI) > 0 ? 0x4aa8ff : 0x12324f));
     if (ride) drawRide(t, dt, moving);
+    if (call) drawCall(dt);
     for (const id in lines) lines[id].tick(t, dt, view.d, !moving);
     if (resting) return;
     renderer?.render(S, cam);
@@ -418,6 +460,47 @@ export function createCity(host) {
       for (const id in lines) lines[id].goal = 0;
       see([from, to], 0.62, 0.08, 3);
     },
+    voice(id, voice) {
+      call?.line.hear(null);
+      badge.hidden = !voice;
+      if (!voice) { call = null; return; }
+      if (!lines[id]) { // a reloaded page never sent a request along this line
+        lines[id] = new Line(home, sites[id], 0.01, () => {});
+        lines[id].s.visible = false;
+      }
+      lines[id].goal = 1;
+      call = { line: lines[id], voice };
+    },
+    arrived(from, n, left) {
+      const p = sites[from];
+      label(p, `Gave ${units(n)}`);
+      label(home, "Blood received", "you");
+      left > 0 ? showBags(p, left) : hideBags(p);
+      trail.count = 0;
+      if (ride) landed.report = new Promise((there) => { ride.there = there; }); // one thing at a time: first the bike is home
+    },
+    report(bank, group, news) {
+      const p = sites[bank], register = sites.register;
+      if (news === "telling") {
+        whenLanded("report", async () => {
+          lines.report?.kill();
+          label(register, `${p.s}’s agent is telling it`, "news");
+          see([p, register, home], 0.62, 0.08, 3);
+          await fly(p, register, "report", 1.2);
+        });
+        return;
+      }
+      whenLanded("report", () => {
+        if (lines.report) lines.report.goal = news === "failed" ? 0.15 : 0.6;
+        if (news === "failed") return label(register, `Did not get ${p.s}’s new count`, "no news");
+        const { units: now, had } = news;
+        best = register;
+        lines.report?.o.material.color.set(GREEN);
+        label(register, [`${p.s} ${group}: `, ...(had === undefined || had === now ? [`${now}`] : [`${had} → `, roll(had, now)]), ", just now"], "near");
+        beep(780, 0.15);
+        beep(1170, 0.25, 0.12);
+      });
+    },
     guest(site) {
       const asked = site?.state === "asking";
       drawGuest(!!site);
@@ -433,7 +516,8 @@ export function createCity(host) {
       for (const id in lines) lines[id].kill();
       lines = {};
       for (const id in landed) delete landed[id];
-      best = ride = null;
+      best = ride = call = null;
+      badge.hidden = true;
       idle = true;
       bike.visible = false;
       trail.count = 0;

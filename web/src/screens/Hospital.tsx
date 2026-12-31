@@ -16,7 +16,7 @@ import { HospitalCall } from "./HospitalCall";
 import { Log } from "./Log";
 import { Keys } from "./Keys";
 import { useVoiceReady } from "./panel";
-import { SiteName, useBuildings } from "./Sites";
+import { linkTo, SiteName, useBuildings } from "./Sites";
 import { Band, count, Flaps, Mark, minus, TypeIt, Words, type Look } from "./parts";
 
 type Stage =
@@ -75,6 +75,8 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
   const [log, setLog] = useState<Entry[]>([]);
   const [logOf, setLogOf] = useState<Who | null>(null); // whose requests the log shows, or everybody's
   const [foundAfter, setFoundAfter] = useState<number>();
+  const [register, setRegister] = useState<{ state: "telling" | "failed" } | { state: "told"; after: number }>();
+  const receivedAt = useRef(0);
   const [room, setRoom] = useState<RoomLine | null>();
   const host = useRef<HTMLDivElement>(null);
   const city = useRef<City | null>(null);
@@ -127,6 +129,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
     if (finder.next(silent)?.state === "waiting") setStage({ name: "asking" });
   });
   const { request } = alarm, step = request?.state;
+  const had = stage.name === "near" ? stage.units : undefined;
   const inCall = request && IN_CALL.includes(request.state);
   const watchable = !cancelling && !["phones", "connect", "keys"].includes(stage.name);
   const covered = watchable && view !== "city";
@@ -137,11 +140,16 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
   useEffect(() => {
     if (!room || !request) return;
     return room.onSignal((id, data) => {
-      const { type, did: what, words } = (data ?? {}) as Record<string, unknown>;
+      const { type, did: what, words, units: now } = (data ?? {}) as Record<string, unknown>;
       if (id !== request.id || type !== "agent" || typeof words !== "string") return;
+      if (what === "told_register" && !(Number.isInteger(now) && Number(now) >= 0)) return;
       if (what === "told_staff" || what === "told_register") did({ who: request.to, did: what, words: words.slice(0, 300) });
+      const tell = (news: Parameters<City["report"]>[2]) => city.current?.report(request.for_place, minus(request.group), news);
+      if (what === "telling_register") { setRegister({ state: "telling" }); tell("telling"); }
+      if (what === "register_failed") { setRegister({ state: "failed" }); tell("failed"); }
+      if (what === "told_register") { setRegister({ state: "told", after: Date.now() - receivedAt.current }); tell({ units: Number(now), had }); }
     });
-  }, [room, request?.id]);
+  }, [room, request?.id, had]);
   useVoiceReady(step === "alarm_on");
 
   // The search took until the first place was told. The next places, if it does not call, come later in the story.
@@ -159,6 +167,10 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
     if (step === "talking") city.current?.talk(request.to);
     if (step === "on_the_way") city.current?.ride(request.for_place, home);
     if (step === "collecting") city.current?.ride(home, request.for_place);
+    if (step === "received") {
+      receivedAt.current = Date.now();
+      city.current?.arrived(request.for_place, request.units, had === undefined ? undefined : had - request.units);
+    }
     if (step === "cancelled") startOver();
   }, [step]);
 
@@ -184,6 +196,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
     const mine = (recorder.current = new Recorder(home, addresses, pressedAt.current, (all) => { if (recorder.current === mine) setLog(all); }));
     setLog([]);
     setFoundAfter(undefined);
+    setRegister(undefined);
     setStage({ name: "asking" });
     city.current?.reset();
     city.current?.need(minus(wanted.group) as Group, wanted.units, GROUPS.indexOf(wanted.group));
@@ -223,6 +236,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
     setCancelling(null);
     setStage({ name: "ask" });
     setMoves([]);
+    setRegister(undefined);
     recorder.current = undefined;
     setLog([]);
     city.current?.reset();
@@ -291,7 +305,8 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
       ) : stage.name === "keys" ? (
         <Keys reason={stage.reason} onDone={startOver} />
       ) : stage.name === "near" && request && inCall ? (
-        <HospitalCall key={request.id} request={request} room={room!} have={stage.units} foundAfter={foundAfter} onDone={startOver} />
+        <HospitalCall key={request.id} request={request} room={room!} have={stage.units} foundAfter={foundAfter} onDone={startOver}
+          register={register} registerLink={addresses.register && linkTo(addresses.register, story)} onVoice={(voice) => city.current?.voice(request.to, voice)} />
       ) : stage.name === "near" ? (
         <Band tone="good" key={stage.place} title={<Words>{`${PLACES[stage.place].short} ${searched ? "is the nearest" : "has it"}${stage.unheard ? " that answered in time" : ""}`}</Words>} line={`${stage.units === undefined ? `You asked for ${wanted}` : `${count(stage.units)} of ${minus(group)}`}, ${km(home, stage.place)} km away`}
           sub={<><span role="status">{told(alarm.told, stage.place, searched, unanswered.at(-1))}</span><Call place={stage.place} /></>}

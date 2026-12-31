@@ -89,6 +89,10 @@ try {
   await press(bank, /^Call/);
   await press(laptop, "Answer");
   await Promise.all([laptop, bank].map((p) => p.getByRole("timer").waitFor()));
+  await laptop.getByRole("tab", { name: "City" }).click();
+  await laptop.locator(".on-call", { hasText: /^0:0[1-9]/ }).waitFor();
+  await laptop.waitForTimeout(1800);
+  await shot(laptop, "8-on-the-phone");
   await press(bank, "Hang up");
   await press(bank, "We are bringing it");
   const small = async (when) => must(await laptop.evaluate(() => document.querySelector(".band").getBoundingClientRect().height <= innerHeight * 0.55), `the panel covers the city: ${when}`);
@@ -99,8 +103,26 @@ try {
     await shot(laptop, `8-on-the-way-${w}`);
     await small(`on the way, ${w}`);
   }
-  await laptop.getByRole("tab", { name: "Agents" }).click();
   await press(laptop, "We received it");
+  const sign = laptop.locator(".label", { hasText: "National Register" }).or(laptop.locator(".label", { hasText: "Register" })).first();
+  await sign.getByText("is telling it").waitFor();
+  await shot(laptop, "9-telling-the-register");
+  await sign.getByText("just now").waitFor();
+  await laptop.waitForTimeout(2200);
+  await shot(laptop, "9-register-has-it");
+  must(/AB−: 3 →/.test(await sign.innerText()), "the register's sign does not show the old and the new count");
+  for (const [w, h] of [[1536, 695], [1920, 1080], [1024, 768], [390, 844], [1366, 768]]) {
+    await laptop.setViewportSize({ width: w, height: h });
+    await laptop.waitForTimeout(1200);
+    await shot(laptop, `9-register-has-it-${w}`);
+    if (w > 1024) await small(`register, ${w}`);
+    if (w > 1024) must(await laptop.evaluate(() => { // the three signs of this moment are on the city, and none covers another
+      const [a, b, c] = ["Register", "Eastside", "Lakeside"].map((name) => { const e = [...document.querySelectorAll(".label")].find((l) => l.querySelector("b").textContent.includes(name)); return Number(getComputedStyle(e).opacity) > 0.9 && e.getBoundingClientRect(); });
+      const apart = (p, q) => p.right <= q.left + 1 || q.right <= p.left + 1 || p.bottom <= q.top + 1 || q.bottom <= p.top + 1;
+      return a && b && c && apart(a, b) && apart(b, c) && apart(a, c);
+    }), `a sign is missing or covers another: ${w}`);
+  }
+  await laptop.getByRole("tab", { name: "Agents" }).click();
   await lane(laptop, "Eastside").getByText("Told the register").waitFor();
   await laptop.waitForTimeout(600);
   await shot(laptop, "9-register");
