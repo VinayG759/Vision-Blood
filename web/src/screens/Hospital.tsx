@@ -178,14 +178,13 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
       receivedAt.current = Date.now();
       city.current?.arrived(request.for_place, request.units, had === undefined ? undefined : had - request.units);
     }
-    if (step === "cancelled") startOver();
   }, [step]);
 
   // A cancelled request is over only when the server knows, so the other side is never left ringing.
   useEffect(() => {
-    if (cancelling !== "yes") return;
-    if (!request || CLOSED.includes(request.state)) startOver();
-    else if (alarm.live) room!.send(request.id, "cancel");
+    const over = !request || CLOSED.includes(request.state);
+    if (step === "cancelled" || (cancelling === "yes" && over)) startOver();
+    else if (cancelling === "yes" && alarm.live) room!.send(request!.id, "cancel");
   }, [cancelling, step, alarm.live]);
 
   const others = (Object.keys(PLACES) as PlaceId[]).filter((id) => id !== home && id !== "register").sort((a, b) => km(home, a) - km(home, b));

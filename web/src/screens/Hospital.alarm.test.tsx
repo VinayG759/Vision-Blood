@@ -451,6 +451,8 @@ test("a cancelled request can still be read afterwards, and a new search does no
   receipt("Last receipt");
   expect(screen.getByText("Cancelled by Lakeside. No blood was received.")).toBeTruthy();
   expect(inReceipt(/Lakeside cancelled the request/)).toBe(true);
+  expect(inReceipt(/Find blood was pressed at Lakeside/)).toBe(true);
+  expect(inReceipt(/reloaded/)).toBe(false);
   press("Back");
   press("Connect your own site");
   press("Back"); // looking at another page is not an emergency
