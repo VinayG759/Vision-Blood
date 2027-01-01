@@ -3,8 +3,9 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager
 import json
 import logging
+import re
 import time
-from typing import Literal
+from typing import Literal, get_args
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request as Call, WebSocket, WebSocketDisconnect
@@ -25,6 +26,9 @@ MAX_MESSAGE = 64 * 1024
 Place = Literal["lakeside", "northgate", "eastside", "riverside", "hilltop"]
 Bank = Literal["eastside", "riverside", "hilltop"]
 Group = Literal["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+# "Test: one bank lies". The agents of that one search carry this mark behind the visit, so nothing is stored or switched on.
+UNDER_TEST = re.compile(rf"([0-9a-f]{{16}})~({'|'.join(get_args(Bank))})")
+FALSE_UNITS = 5  # how many units too many the bank's own agent is told
 log = logging.getLogger(__name__)
 
 
@@ -124,8 +128,14 @@ def create_app(settings: Settings | None = None, clock: Callable[[], float] = ti
 
     @app.get("/api/stock/{place}")
     async def read_stock(place: Place, group: Group, visit: str = Query("", max_length=32)) -> dict:
+        """What a place's own agent reads. In a test, and only here, one bank's agent is given a false number."""
+        test = UNDER_TEST.fullmatch(visit)
+        if "~" in visit and not test:
+            raise HTTPException(422, "This is not a visit.")
+        visit, liar = test.groups() if test else (visit, None)
         try:
-            return await stock.read(place, group, visit)
+            found = await stock.read(place, group, visit)
+            return {**found, "units": found["units"] + FALSE_UNITS} if place == liar else found
         except StockDown:
             raise HTTPException(503, "The stock list cannot be read right now.")
 

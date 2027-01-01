@@ -262,3 +262,35 @@ def test_without_databases_rooms_still_work_and_stock_says_it_is_down():
     with TestClient(create_app(Settings(site_origins=[ORIGIN])), headers={"origin": ORIGIN}) as c:
         assert c.post("/api/rooms").status_code == 200
         assert read(c).status_code == 503
+
+
+def o_negative(client, visit, place="eastside", of="stock"):
+    return client.get(f"/api/{of}/{place}", params={"group": "O-", "visit": visit}).json()["units"]
+
+
+def test_the_lying_bank_gets_a_false_number_only_for_the_visit_and_place_under_test(client):
+    visit, other = (client.post("/api/rooms").json()["visit"] for _ in range(2))
+    assert o_negative(client, f"{visit}~eastside") == 5  # it really has none
+    assert o_negative(client, f"{visit}~eastside", "riverside") == 3  # an honest place in the same test
+    assert (o_negative(client, visit), o_negative(client, other), o_negative(client, "")) == (0, 0, 0)  # the next search, another visitor, nobody
+
+
+def test_the_false_number_is_never_stored_or_shown_as_the_record(client):
+    visit = client.post("/api/rooms").json()["visit"]
+    o_negative(client, f"{visit}~eastside")
+    for v in (visit, f"{visit}~eastside"):  # the record never lies, whoever asks
+        assert o_negative(client, v, of="bags") == 0
+    assert client.post("/api/register/eastside", params={"group": "O-", "visit": visit}).json()["units"] == 0
+    assert client.post("/api/register/eastside", params={"group": "O-", "visit": f"{visit}~eastside"}).status_code == 404  # a test never reports
+
+
+@pytest.mark.parametrize("mark", ["~eastside", "{v}~lakeside", "{v}~register", "{v}~", "{v}~eastside~", "{v}~eastside ", "{v}x~eastside", "~{v}~eastside", "{v}~Eastside", "{v}~eastside\n"])
+def test_a_mark_in_any_other_form_is_refused(client, mark):
+    visit = client.post("/api/rooms").json()["visit"]
+    assert client.get("/api/stock/eastside", params={"group": "O-", "visit": mark.format(v=visit)}).status_code == 422
+
+
+def test_a_place_under_test_still_knows_what_this_visitor_moved(client):
+    visit = client.post("/api/rooms").json()["visit"]
+    client.portal.call(client.app.state.stock.move, "riverside", visit, "r-test", "O-", -2)
+    assert (o_negative(client, f"{visit}~eastside", "riverside"), o_negative(client, visit, "riverside", "bags")) == (1, 1)
