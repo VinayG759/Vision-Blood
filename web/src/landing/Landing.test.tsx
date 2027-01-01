@@ -55,8 +55,9 @@ test("the demo, from the press to on the way, then again", async () => {
   expect(demo().getByText("Asking 4 places")).toBeTruthy();
   expect(demo().getAllByText("Asking now")).toHaveLength(4);
   await wait(1300);
-  expect(demo().getByText("Riverside, 5 km")).toBeTruthy();
-  expect(demo().getByText("Has 1 unit. Not enough")).toBeTruthy();
+  expect(demo().getByText("Eastside, 4 km")).toBeTruthy();
+  expect(demo().getByText("Has 3 units")).toBeTruthy();
+  expect(demo().getAllByText("Has 2 units. Further away")).toHaveLength(2);
   expect(demo().getByText("On shift. All quiet")).toBeTruthy();
   await wait(1700);
   expect(demo().getByText("Lakeside needs 2 units of AB−")).toBeTruthy();

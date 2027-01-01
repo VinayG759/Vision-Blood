@@ -2,14 +2,14 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { BankStaff, Doctor } from "./People";
 import { Bag } from "./Shelf";
 
-/** The steps of the small picture of the product. Nothing here asks an agent: every place and number is made up. */
+/** The steps of the small picture of the product. Nothing here asks an agent: every place and number is made up, and the same as in the app. */
 export const IDLE = 0, ASKING = 1, FOUND = 2, ALARM = 3, COMING = 4;
 
 const PLACES = [
-  { name: "Eastside Blood Bank", km: "4 km", answer: "Has 1 unit. Not enough" },
-  { name: "Riverside Blood Bank", km: "5 km", answer: "Has 3 units", nearest: true },
+  { name: "Eastside Blood Bank", km: "4 km", answer: "Has 3 units", nearest: true },
+  { name: "Riverside Blood Bank", km: "5 km", answer: "Has 2 units. Further away" },
   { name: "Northgate Hospital", km: "6 km", answer: "Has none" },
-  { name: "Hilltop, from the register", km: "9 km", answer: "Has 4 units. Further away" },
+  { name: "Hilltop, from the register", km: "9 km", answer: "Has 2 units. Further away" },
 ];
 
 export function Demo({ step, go }: { step: number; go: (step: number) => void }) {
@@ -42,8 +42,8 @@ export function Demo({ step, go }: { step: number; go: (step: number) => void })
           <div ref={hospital} tabIndex={-1} role="group" aria-label="The hospital’s screen in this demo" aria-live="polite">
             {step === IDLE && <Sheet key={step} of="Lakeside Hospital" title="We need 2 units of AB−"><button className="btn dark" onClick={() => press(ASKING, [[1300, FOUND], [3000, ALARM]])}>Find blood now</button></Sheet>}
             {step === ASKING && <Sheet key={step} of="Lakeside Hospital" title="Asking 4 places"><span>One question, all at the same time</span></Sheet>}
-            {step === FOUND && <Sheet key={step} of="Lakeside Hospital" title="Riverside, 5 km"><span>It has 3 units. Its alarm is starting</span></Sheet>}
-            {step === ALARM && <Sheet key={step} of="Lakeside Hospital" title="Riverside is calling"><button className="btn urgent" onClick={() => press(COMING)}>Answer</button></Sheet>}
+            {step === FOUND && <Sheet key={step} of="Lakeside Hospital" title="Eastside, 4 km"><span>It has 3 units. Its alarm is starting</span></Sheet>}
+            {step === ALARM && <Sheet key={step} of="Lakeside Hospital" title="Eastside is calling"><button className="btn urgent" onClick={() => press(COMING)}>Answer</button></Sheet>}
             {step === COMING && <Sheet key={step} tone="agreed" of="Lakeside Hospital" title="On the way: 2 units of AB−">
               <span className="lands corner"><Bag group="AB-" /><Bag group="AB-" /></span>
               <button className="btn deep" onClick={() => press(IDLE)}>Play again</button>
@@ -53,9 +53,9 @@ export function Demo({ step, go }: { step: number; go: (step: number) => void })
         <div className="side bank">
           <div className="person"><BankStaff /></div>
           <div role="group" aria-label="The blood bank’s screen in this demo" aria-live="polite">
-            {step < ALARM && <Sheet tone="calm" of="Riverside Blood Bank" title="On shift. All quiet"><span>3 units of AB− in the fridge</span></Sheet>}
-            {step === ALARM && <Sheet key={step} tone="alerted" of="Riverside Blood Bank" title="Lakeside needs 2 units of AB−"><span>Calling the hospital now</span></Sheet>}
-            {step === COMING && <Sheet key={step} tone="agreed" of="Riverside Blood Bank" title="We are bringing it"><span>The register gets the new count after delivery</span></Sheet>}
+            {step < ALARM && <Sheet tone="calm" of="Eastside Blood Bank" title="On shift. All quiet"><span>3 units of AB− in the fridge</span></Sheet>}
+            {step === ALARM && <Sheet key={step} tone="alerted" of="Eastside Blood Bank" title="Lakeside needs 2 units of AB−"><span>Calling the hospital now</span></Sheet>}
+            {step === COMING && <Sheet key={step} tone="agreed" of="Eastside Blood Bank" title="We are bringing it"><span>The register gets the new count after delivery</span></Sheet>}
           </div>
         </div>
       </div>
