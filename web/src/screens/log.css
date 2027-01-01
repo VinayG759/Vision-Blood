@@ -31,6 +31,7 @@
 .kind.of-agent, .span.of-agent { color: #8fd8ff; }
 .kind.of-ai, .span.of-ai { color: #c9b8ff; }
 .kind.of-database, .span.of-database { color: #7fe0ae; }
+.kind.of-check, .span.of-check { color: #ffd27a; }
 .kind.of-server, .span.of-server { color: #ffffff; }
 .log .state { color: #7fe0ae; }
 .log .waiting .state { color: #9fb6c8; animation: turning 0.9s linear infinite; }

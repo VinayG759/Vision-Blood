@@ -1,4 +1,4 @@
-import { ArrowLeft, Globe, KeyRound, Minus, Phone, Plus, ReceiptText, RotateCcw, Smartphone, X } from "lucide-react";
+import { ArrowLeft, FlaskConical, Globe, KeyRound, Minus, Phone, Plus, ReceiptText, RotateCcw, Smartphone, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Finder } from "../agents/finder";
 import { Recorder, type Entry } from "../agents/log";
@@ -53,6 +53,8 @@ export interface HospitalProps {
   first?: Need;
 }
 
+/** "Test: one bank lies": a request Eastside really cannot meet, and another place can. */
+const LIAR: PlaceId = "eastside", LIE: Need = { group: "O-", units: 2 };
 const MOST_UNITS = 10; // as many as the server and the agents take
 interface Need { group: Group; units: number }
 /** From here on the call panel has the screen. */
@@ -83,6 +85,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
   const search = useRef<Pick<Story, "pressed" | "restarted" | "before">>(undefined); // not known after a reload
   const [lastStory, setLastStory] = useState<Story>();
   const [receipt, setReceipt] = useState<"this" | "last" | null>(null);
+  const [testing, setTesting] = useState(false); // one bank's agent is given a false number, for one emergency
   const receivedAt = useRef(0);
   const [room, setRoom] = useState<RoomLine | null>();
   const host = useRef<HTMLDivElement>(null);
@@ -202,6 +205,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
     setMoves([]);
     const mine = (recorder.current = new Recorder(home, addresses, pressedAt.current, (all) => { if (recorder.current === mine) setLog(all); }));
     setLog([]);
+    if (testing) mine.underTest(LIAR);
     setFoundAfter(undefined);
     setRegister(undefined);
     setStage({ name: "asking" });
@@ -235,18 +239,21 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
         setStage({ name: "near", place: e.decision.place, units: e.decision.units, unheard: e.decision.unheard });
         city.current?.highlight(e.decision.place, e.decision.units);
       }
-    }, did, (e) => mine.hear(e));
+    }, did, (e) => mine.hear(e), testing ? LIAR : undefined);
   }
 
   /** What is known of this emergency now. */
   const recorded = (): Story => {
     const ending: Ending = stage.name === "here" || stage.name === "none" || stage.name === "failed" ? stage.name : step === "received" || step === "not_needed" ? step : "cancelled";
     const { pressed, restarted, before = [] } = search.current ?? {};
-    return { home, need, pressed, restarted, before, foundAfter, endedAfter: pressed && Date.now() - pressed, moves, answers, requests: room?.now.requests ?? [], register, ending };
+    return { home, need, pressed, restarted, before, foundAfter, endedAfter: pressed && Date.now() - pressed, moves, answers, requests: room?.now.requests ?? [], register, ending, liar: testing ? LIAR : undefined };
   };
 
   function startOver() {
-    if (!["ask", "phones", "connect", "keys"].includes(stage.name)) setLastStory(recorded());
+    if (!["ask", "phones", "connect", "keys"].includes(stage.name)) {
+      setLastStory(recorded());
+      setTesting(false);
+    }
     search.current = undefined;
     finder.cancel();
     setCancelling(null);
@@ -283,6 +290,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
         </nav>}
         {(stage.name === "asking" || stage.name === "near") && !cancelling && !inCall && <button className="chip" onClick={() => setCancelling("ask")}><X size={19} aria-hidden="true" />Cancel request</button>}
       </header>
+      {testing && !["ask", "phones", "connect", "keys"].includes(stage.name) && <p className="test-note"><FlaskConical size={20} aria-hidden="true" /><span><strong>This is a test: {PLACES[LIAR].short}’s agent is given a false stock number</strong>, 5 units too many. Its own record stays true. Our code can refuse a claim only where there is a record to compare with.</span></p>}
 
       {cancelling === "yes" && request ? (
         <Band tone="plain" title={<Words>{alarm.live ? "Cancelling…" : `${PLACES[request.for_place].short} does not know yet`}</Words>} sub="Connection lost. We tell them as soon as it is back. If you can, call them now."
@@ -309,6 +317,8 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
           actions={<>
             <button className="main" onClick={() => find(form)}>Find blood now</button>
             <TypeIt say={say} label="Or type it" example="We need 2 units of AB negative" />
+            {room && <button role="switch" aria-checked={testing} className="test-switch" onClick={() => { setTesting(!testing); if (!testing) setForm(LIE); }}><i aria-hidden="true" />Test: one bank lies</button>}
+            {testing && <p className="test-what">For this request, {PLACES[LIAR].short}’s agent is given a false stock number. Watch our code check it.</p>}
           </>} />
       ) : stage.name === "asking" ? (
         <Band tone="plain" title={<><Words>{`Asking everyone for ${count(units)} of`}</Words><Flaps group={group} /></>} sub="One agent checks your storage while the other asks every place." middle={cards} />
@@ -384,7 +394,8 @@ function Call({ place }: { place: PlaceId }) {
 function status(place: PlaceId, asked: boolean, a?: Answer, over = false): [Look, string] {
   if (!a && over) return ["old", "Not needed"];
   if (!a) return ["wait", !asked ? "About to ask" : place === "hilltop" ? "The register is checking" : "Asking its agent"];
-  if (a.status === "has") return ["has", place === "hilltop" ? `Has ${a.units}, says the register` : `Has ${count(a.units)}`];
+  if (a.status === "has") return ["has", `${place === "hilltop" ? `Has ${a.units}, says the register` : `Has ${count(a.units)}`}${a.unchecked ? ", not checked" : ""}`];
+  if (a.status === "refused") return ["no", `Said ${count(a.units)}. Its record shows ${a.record}. Refused.`];
   if (a.status === "no") return ["no", a.units ? `Only ${count(a.units)}` : "Has none"];
   return a.status === "old" ? ["old", "Old stock list"] : ["no", a.status === "unclear" ? "Unclear reply, please call" : "No answer"];
 }
@@ -398,7 +409,7 @@ function Cards({ places, home, answers, asked, best, over }: ListProps) {
         const own = id === home;
         const [look, words] = own ? ownStatus(answers[id]) : status(id, asked.includes(id), answers[id], over);
         return (
-          <li key={id} className={id === best ? "best" : look} style={{ animationDelay: `${i * 0.12}s` }}>
+          <li key={id} className={id === best ? "best" : answers[id]?.status === "refused" ? "refused" : look} style={{ animationDelay: `${i * 0.12}s` }}>
             <span className="far">{own ? "Here" : `${km(home, id)} km`}<Mark look={look} /></span>
             <span><strong>{own ? "Your own storage" : PLACES[id].name}</strong><span>{words}</span></span>
           </li>

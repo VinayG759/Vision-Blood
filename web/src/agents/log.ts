@@ -70,6 +70,13 @@ export class Recorder {
     this.add({ id: `w${this.entries.length}`, kind: "server", peer, from, to, what, at: now - (took ?? 0) - this.pressedAt, took, state: ok ? "ok" : "failed", result, sent, got });
   }
 
+  /** Written first, so that the false number further down is never taken for a real one. */
+  underTest(place: PlaceId, now = Date.now()): void {
+    const { short } = PLACES[place];
+    this.add({ id: "test", kind: "server", peer: place, from: `${PLACES[this.home].short}’s page`, to: "Our server", what: "Test: one bank lies", at: now - this.pressedAt, state: "ok", result: `${short} gets a false number`,
+      sent: { test: `For this search only, the stock number our server gives to ${short}’s agent is false: 5 units too many. ${short}’s own record and every other place stay true.` } });
+  }
+
   private checked(e: EngineEvent, { place, group, said, before, now, verdict }: Check): void {
     const record = now ?? before, page = `${PLACES[this.home].short}’s page`;
     const result = { matches: `Said ${said}, record shows ${record}: fine`, changed: `Said ${said}, record shows ${record} now and ${before} at the press: blood left`, refused: `Said ${said}, record shows ${record}: refused`, unchecked: `Said ${said}, record not read in time: not checked` }[verdict];

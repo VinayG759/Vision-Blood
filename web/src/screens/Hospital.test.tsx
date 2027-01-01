@@ -264,3 +264,26 @@ test("it can open with a request already filled in, which never starts a search 
   expect(screen.getByText(question("O-", 4))).toBeTruthy();
   expect(finder.search).not.toHaveBeenCalled();
 });
+
+const refused: FinderEvent = { type: "replied", answer: { place: "eastside", status: "refused", units: 5, record: 0, reply: "" } };
+
+test("a refused claim: the card says what was said and what the record shows, and the city shows it", async () => {
+  await find();
+  tell(refused);
+  tell(answer("riverside", "has", 3));
+  tell({ type: "decided", decision: { state: "found", place: "riverside", units: 3, km: 5 } });
+  expect(within(row("Eastside Blood Bank")).getByText("Said 5 units. Its record shows 0. Refused.")).toBeTruthy();
+  expect(city.reply).toHaveBeenCalledWith(refused.answer);
+  expect(city.highlight).toHaveBeenCalledWith("riverside", 3);
+  expect(screen.queryByText(/This is a test/)).toBeNull(); // a real refusal is no test
+});
+
+test("a claim that could not be checked says so on its card", async () => {
+  await find();
+  tell({ type: "replied", answer: { place: "eastside", status: "has", units: 3, unchecked: true, reply: "" } });
+  expect(within(row("Eastside Blood Bank")).getByText("Has 3 units, not checked")).toBeTruthy();
+});
+
+test("there is no test to switch on without a room, because the server could not give a false number", () => {
+  expect(screen.queryByRole("switch")).toBeNull();
+});

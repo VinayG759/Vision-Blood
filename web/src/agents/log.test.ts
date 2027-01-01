@@ -100,3 +100,9 @@ test("a claim compared with its record is a row of its own kind, and is no reque
   check("check-2", { before: undefined, now: undefined, verdict: "unchecked" });
   expect(row("check-2")).toMatchObject({ state: "failed", result: "Said 5, record not read in time: not checked" });
 });
+
+test("a test says what is false in it, in the log itself", () => {
+  recorder.underTest("eastside", 1000);
+  expect(log).toEqual([expect.objectContaining({ kind: "server", peer: "eastside", at: 0, what: "Test: one bank lies", result: "Eastside gets a false number", state: "ok" })]);
+  expect(JSON.stringify(log[0]!.sent)).toContain("Eastside’s own record and every other place stay true");
+});
