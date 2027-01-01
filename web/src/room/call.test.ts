@@ -45,7 +45,7 @@ const mic = () => { const t = track(); return { t, open: async () => ({ getTrack
 const refused = async () => { throw new Error("NotAllowedError"); };
 const settle = async () => { for (let i = 0; i < 60; i++) await Promise.resolve(); };
 let line: ReturnType<typeof wire>, calls: Call[];
-const open = (side: "desk" | "hospital", microphone: () => Promise<MediaStream>) => { const c = new Call(line[side], "a1", side, microphone); calls.push(c); return c; };
+const open = (side: "desk" | "hospital", microphone: () => Promise<MediaStream>) => { const c = new Call(line[side], "a1", side, false, microphone); calls.push(c); return c; };
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -173,4 +173,28 @@ test("words the other page made up are ignored", async () => {
   line.hospital.signal("zz", { type: "say", words: "yes" });
   await settle();
   expect(desk.now.said).toEqual([]);
+});
+
+test("with both sides on one computer, no microphone is opened and nothing is played", async () => {
+  const played: { muted: boolean }[] = [];
+  vi.stubGlobal("Audio", class { muted = false; srcObject: unknown; constructor() { played.push(this); } async play() {} });
+  const microphone = vi.fn(async () => mic().open()), quiet = track();
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: microphone } });
+  vi.stubGlobal("AudioContext", class { createMediaStreamDestination() { return { stream: { getTracks: () => [quiet] } }; } createAnalyser() { return { fftSize: 8 }; } createMediaStreamSource() { return { connect() {} }; } close() {} });
+  const ends = (silent: boolean) => (["desk", "hospital"] as const).map((side) => { const c = new Call(line[side], "a1", side, silent); calls.push(c); return c; });
+  const both = ends(true);
+  await settle();
+  expect(both.map((c) => [c.now.voice, c.now.silent])).toEqual([["live", true], ["live", true]]);
+  expect(FakePeer.all.flatMap((p) => p.tracks)).toEqual([quiet, quiet]);
+  FakePeer.all.forEach((p) => p.ontrack?.({ streams: [{}] }));
+  expect(played.map((p) => p.muted)).toEqual([true, true]);
+  expect(microphone).not.toHaveBeenCalled();
+
+  both.forEach((c) => c.close());
+  const next = ends(false); // the next call is with a real phone
+  await settle();
+  expect(microphone).toHaveBeenCalledTimes(2);
+  expect(next.map((c) => [c.now.voice, c.now.silent])).toEqual([["live", false], ["live", false]]);
+  FakePeer.all.slice(2).forEach((p) => p.ontrack?.({ streams: [{}] }));
+  expect(played.slice(2).map((p) => p.muted)).toEqual([false, false]);
 });

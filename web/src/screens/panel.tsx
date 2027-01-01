@@ -62,15 +62,15 @@ export function useVoiceReady(calm: boolean) {
 }
 
 /** The voice of a request while its two sides are talking, otherwise nothing. */
-export function useCall(line: Line | null, request: BloodRequest | undefined, side: "desk" | "hospital"): { call: Call; now: CallNow } | null {
+export function useCall(line: Line | null, request: BloodRequest | undefined, side: "desk" | "hospital", silent = false): { call: Call; now: CallNow } | null {
   const id = request?.state === "talking" ? request.id : undefined;
   const [open, setOpen] = useState<{ call: Call; now: CallNow } | null>(null);
   useEffect(() => {
     if (!line || !id) return;
-    const call = new Call(line, id, side);
+    const call = new Call(line, id, side, silent);
     call.on((now) => setOpen({ call, now }));
     return () => { call.close(); setOpen(null); };
-  }, [line, id, side]);
+  }, [line, id, side, silent]);
   return open;
 }
 
@@ -90,7 +90,7 @@ export function Voice({ call, now }: { call: Call; now: CallNow }) {
     });
     return () => cancelAnimationFrame(frame);
   }, [live, call, now.since]);
-  return (
+  return (<>
     <div className="voice">
       <Mic size={26} strokeWidth={2.2} aria-hidden="true" />
       {live ? <>
@@ -98,7 +98,8 @@ export function Voice({ call, now }: { call: Call; now: CallNow }) {
         <strong role="timer">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</strong>
       </> : <span role="status">{now.asking ? "Allow the microphone if your browser asks" : "Connecting the voice…"}</span>}
     </div>
-  );
+    {now.silent && <p>Both sides are on this computer, so this call plays no sound.</p>}
+  </>);
 }
 
 /** What was tapped, once it has really been sent or has arrived. */

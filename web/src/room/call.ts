@@ -10,6 +10,8 @@ export interface CallNow {
   /** The browser is still asking this person for the microphone. */
   asking: boolean;
   muted: boolean;
+  /** Both sides are on one computer, so this one sends silence and plays nothing: two open microphones would howl. */
+  silent: boolean;
   /** When the two could first hear each other. */
   since?: number;
   said: { mine: boolean; words: Tap }[];
@@ -28,6 +30,7 @@ export type Line = Pick<Room, "signal" | "onSignal" | "ice">;
 const ALLOW_WITHIN = 40_000, CONNECT_WITHIN = 12_000;
 
 const openMicrophone = async () => navigator.mediaDevices.getUserMedia({ audio: true });
+const openSilence = async () => new AudioContext().createMediaStreamDestination().stream;
 
 /**
  * The voice between two pages, from the moment the hospital answers. The bank's side ("desk") always makes the
@@ -36,7 +39,7 @@ const openMicrophone = async () => navigator.mediaDevices.getUserMedia({ audio: 
  * voice does not connect in time, both turn to tapping.
  */
 export class Call {
-  now: CallNow = { voice: "connecting", asking: true, muted: false, said: [] };
+  now: CallNow = { voice: "connecting", asking: true, muted: false, silent: false, said: [] };
   private me = Math.random().toString(36).slice(2);
   private other?: string;
   private peer?: RTCPeerConnection;
@@ -51,7 +54,8 @@ export class Call {
   private queue: Promise<void>;
   private stopHearing: () => void;
 
-  constructor(private line: Line, private id: string, private side: "desk" | "hospital", microphone = openMicrophone) {
+  constructor(private line: Line, private id: string, private side: "desk" | "hospital", silent = false, microphone = silent ? openSilence : openMicrophone) {
+    this.now.silent = silent;
     const waited = new Promise<void>((done) => { this.stopWaiting = done; });
     const opened = microphone().then((mic) => {
       if (this.over || this.now.voice === "none") mic.getTracks().forEach((t) => t.stop());
@@ -154,6 +158,7 @@ export class Call {
 
   private play(theirs: MediaStream) {
     this.audio ??= new Audio();
+    this.audio.muted = this.now.silent;
     this.audio.srcObject = theirs;
     void this.audio.play().catch(() => {});
     if (!window.AudioContext) return;

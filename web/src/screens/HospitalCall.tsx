@@ -23,6 +23,8 @@ export interface HospitalCallProps {
   registerLink?: string;
   /** How the call's voice is doing, and null when it is over, so the city can show it. */
   onVoice?: (voice: CallVoice | null) => void;
+  /** The other side is on this computer too, so the call plays no sound. */
+  silent?: boolean;
   /** Each new step, so the city can follow. */
   onStep?: (step: Step) => void;
   /** See the receipt was pressed. */
@@ -34,7 +36,7 @@ export interface HospitalCallProps {
 const clock = (at: number) => new Date(at).toLocaleTimeString("en-GB");
 
 /** The hospital's side from the ringing until the blood is here. Before that it shows nothing. */
-export function HospitalCall({ request, room, have, foundAfter, register, registerLink, onVoice, onStep, onReceipt, onDone }: HospitalCallProps) {
+export function HospitalCall({ request, room, have, foundAfter, register, registerLink, silent, onVoice, onStep, onReceipt, onDone }: HospitalCallProps) {
   const [now, setNow] = useState<RoomNow>({ link: "live", requests: [request], present: [] });
   useEffect(() => room.on(setNow), [room]);
   const r = now.requests.find((one) => one.id === request.id) ?? request;
@@ -43,7 +45,7 @@ export function HospitalCall({ request, room, have, foundAfter, register, regist
 
   useEffect(() => onStep?.(r.state), [r.state]);
 
-  const voice = useCall(room, r, "hospital");
+  const voice = useCall(room, r, "hospital", silent);
   const talk = voice?.call, state = voice?.now.voice, since = voice?.now.since;
   useEffect(() => {
     if (!talk || !state) return;
@@ -90,7 +92,7 @@ export function HospitalCall({ request, room, have, foundAfter, register, regist
         middle={<>{voice && <Voice {...voice} />}{lost
           ? <p role="status">The page lost its connection, but the call goes on. Keep talking. You can hang up when it is back.</p>
           : <p className="ask-them">They will ask if you still need it. Say:<strong>“Yes, we need it. Bring it here.”</strong></p>}</>}
-        actions={<><button className="quiet" disabled={!voice} onClick={() => voice!.call.mute(!voice!.now.muted)}><MicOff aria-hidden="true" />{voice?.now.muted ? "Unmute" : "Mute"}</button>{hangUp}</>} />;
+        actions={<>{!silent && <button className="quiet" disabled={!voice} onClick={() => voice!.call.mute(!voice!.now.muted)}><MicOff aria-hidden="true" />{voice?.now.muted ? "Unmute" : "Mute"}</button>}{hangUp}</>} />;
     }
 
     case "confirmed":
