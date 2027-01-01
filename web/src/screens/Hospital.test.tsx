@@ -156,7 +156,7 @@ test("nobody is said to have none when some did not say so", async () => {
 
 test("every site is one press away from the hospital's name, in the same list everywhere", () => {
   const list = within(screen.getByLabelText("All sites"));
-  expect(list.getAllByRole("link", { hidden: true }).map((a) => a.getAttribute("href"))).toEqual(["https://l.test/", "https://n.test/", "https://e.test/", "https://r.test/", "https://reg.test/"]);
+  expect(list.getAllByRole("link", { hidden: true }).map((a) => a.getAttribute("href"))).toEqual(["l", "n", "e", "r", "reg"].map((s) => `https://${s}.test/?start`));
   expect(list.getByRole("link", { name: /Lakeside Hospital/, hidden: true }).getAttribute("aria-current")).toBe("page");
   expect(list.getByRole("link", { name: /Eastside Blood Bank/, hidden: true }).textContent).toContain("4 km");
 });
@@ -165,7 +165,7 @@ test("a building opens its site, but never while a request is running", async ()
   const [sites, go] = city.open.mock.lastCall!;
   expect(sites).toEqual(["lakeside", "northgate", "eastside", "riverside", "register"]); // Hilltop has no website
   go("eastside");
-  expect(visit).toHaveBeenCalledWith("https://e.test/");
+  expect(visit).toHaveBeenCalledWith("https://e.test/?start");
   await find();
   expect(city.open).toHaveBeenLastCalledWith(null, expect.anything());
   expect(screen.queryByLabelText("All sites")).toBeNull();
@@ -254,4 +254,13 @@ test("a finished search can be watched again, slowly", async () => {
   await user.click(screen.getByRole("button", { name: "Watch again slowly" }));
   expect(lane("Eastside").textContent).toContain("Not asked yet");
   expect(await screen.findByText("Eastside is the nearest that has enough. Plain code picks it, not AI.", {}, { timeout: 3000 })).toBeTruthy();
+});
+
+test("it can open with a request already filled in, which never starts a search by itself", async () => {
+  cleanup();
+  render(<Hospital home="lakeside" first={{ group: "O-", units: 4 }} finder={finder} openCity={async () => city as unknown as City} say={say} addresses={ADDRESSES} newEngine={vi.fn()} joined={null} openRoom={() => Promise.reject(new Error("no switchboard"))} visit={visit} />);
+  await act(async () => {});
+  expect(screen.getByRole("button", { name: "O−", pressed: true })).toBeTruthy();
+  expect(screen.getByText(question("O-", 4))).toBeTruthy();
+  expect(finder.search).not.toHaveBeenCalled();
 });
