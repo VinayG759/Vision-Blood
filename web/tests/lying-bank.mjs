@@ -77,12 +77,12 @@ try {
   await shot(laptop, "lie-5-receipt");
   await laptop.getByRole("dialog").getByRole("button", { name: "Back" }).click();
 
-  // The next request is an ordinary one: the same blood, and Eastside's agent says what it has.
+  // The next request is an ordinary one: Eastside's agent says what it has, and is chosen again.
   await press(laptop, "New request");
   must(await lie.getAttribute("aria-checked") === "false", "the test is still on for the next request");
-  await laptop.getByRole("button", { name: "O−", exact: true }).click();
+  await laptop.getByRole("button", { name: "AB−", exact: true }).click();
   await press(laptop, "Find blood now");
-  await card("Eastside").getByText("Has none").waitFor();
+  await laptop.locator(".cards .best", { hasText: "Eastside" }).getByText("Has 3 units").waitFor();
   must(await laptop.locator(".test-note").count() === 0, "an ordinary request says it is a test");
   await shot(laptop, "lie-6-ordinary");
   must(said.length === 0, said.join("; "));
