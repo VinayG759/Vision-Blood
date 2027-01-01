@@ -255,3 +255,12 @@ test("a finished search can be watched again, slowly", async () => {
   expect(lane("Eastside").textContent).toContain("Not asked yet");
   expect(await screen.findByText("Eastside is the nearest that has enough. Plain code picks it, not AI.", {}, { timeout: 3000 })).toBeTruthy();
 });
+
+test("it can open with a request already filled in, which never starts a search by itself", async () => {
+  cleanup();
+  render(<Hospital home="lakeside" first={{ group: "O-", units: 4 }} finder={finder} openCity={async () => city as unknown as City} say={say} addresses={ADDRESSES} newEngine={vi.fn()} joined={null} openRoom={() => Promise.reject(new Error("no switchboard"))} visit={visit} />);
+  await act(async () => {});
+  expect(screen.getByRole("button", { name: "O−", pressed: true })).toBeTruthy();
+  expect(screen.getByText(question("O-", 4))).toBeTruthy();
+  expect(finder.search).not.toHaveBeenCalled();
+});

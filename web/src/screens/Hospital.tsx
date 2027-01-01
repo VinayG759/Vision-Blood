@@ -47,6 +47,8 @@ export interface HospitalProps {
   newEngine: ConnectProps["newEngine"];
   /** Goes to another site. */
   visit: (link: string) => void;
+  /** What the request form starts with. It never starts a search. */
+  first?: Need;
 }
 
 const MOST_UNITS = 10; // as many as the server and the agents take
@@ -54,9 +56,9 @@ interface Need { group: Group; units: number }
 /** From here on the call panel has the screen. */
 const IN_CALL: Step[] = ["calling", "talking", "confirmed", "on_the_way", "collecting", "received", "not_needed"];
 
-export function Hospital({ home, finder, openCity, say, addresses, openRoom, joined, newEngine, visit }: HospitalProps) {
+export function Hospital({ home, finder, openCity, say, addresses, openRoom, joined, newEngine, visit, first = { group: "AB-", units: 2 } }: HospitalProps) {
   const me = PLACES[home];
-  const [form, setForm] = useState<Need>({ group: "AB-", units: 2 });
+  const [form, setForm] = useState<Need>(first);
   /** What was asked for. Nothing typed later can change it. */
   const [need, setNeed] = useState<Need>(form);
   const [stage, setStage] = useState<Stage>({ name: "ask" });
