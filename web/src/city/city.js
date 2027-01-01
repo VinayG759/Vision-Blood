@@ -13,7 +13,7 @@ import { dum } from "./materials.js";
 
 const units = (n) => `${n} unit${n === 1 ? "" : "s"}`;
 const PIXELS = [1.5, 1, 0.75, 0.55];
-const RED = 0xff4436;
+const RED = 0xff4436, AMBER = 0xffc648;
 const DAY = new T.Color(0x9db8d8);
 const HUSH = new T.Color(0x5a7294);
 /** Lucide's phone. The city draws its own labels, so the icon is written out here. */
@@ -362,12 +362,14 @@ export function createCity(host) {
   }
   const fly = (from, to, id, seconds) => new Promise((hit) => { lines[id] = new Line(from, to, seconds, hit); });
 
-  function show({ place, status, units: n }) {
+  function show({ place, status, units: n, record }) {
     const p = sites[place], away = `${km(home.id, place)} km`;
     p.has = status === "has";
+    p.refused = status === "refused";
     if (p.has) showBags(p, n);
-    label(p, p.has ? `${units(n)}, ${away}` : { no: n ? `Only ${units(n)}` : "None", old: "Old stock list", unclear: "Unclear reply", failed: "No answer" }[status], p.has ? "yes" : "no");
-    if (lines[place]) lines[place].goal = p.has ? 0.5 : 0.25; // a site that was never reached has no line
+    label(p, p.has ? `${units(n)}, ${away}` : { refused: `Said ${n}, its record shows ${record}. Refused`, no: n ? `Only ${units(n)}` : "None", old: "Old stock list", unclear: "Unclear reply", failed: "No answer" }[status], p.has ? "yes" : status === "refused" ? "news refused" : "no");
+    if (lines[place] && status === "refused") lines[place].o.material.color.set(AMBER);
+    if (lines[place]) lines[place].goal = p.has || status === "refused" ? 0.5 : 0.25; // a site that was never reached has no line
     p.has ? beep(700, 0.12) : beep(280, 0.2);
   }
 
@@ -402,7 +404,7 @@ export function createCity(host) {
       whenLanded(answer.place, async () => {
         if (answer.place === "hilltop" && answer.status !== "failed") {
           await fly(sites.register, sites.hilltop, "hilltop", 1.2);
-          label(sites.register, answer.status === "has" ? "Hilltop has it" : "Its bank does not");
+          label(sites.register, answer.status === "has" ? "Hilltop has it" : answer.status === "refused" ? "Its claim was refused" : "Its bank does not");
         }
         show(answer);
       });
@@ -414,7 +416,7 @@ export function createCity(host) {
         lines[id].size = 1.4;
         lines[id].o.material.color.set(GREEN);
         label(best, `${units(n)}, ${km(home.id, id)} km`, "near");
-        see([home, best], 0.62, 0.08, 3);
+        see([home, best, ...all.filter((p) => p.refused)], 0.62, 0.08, 3); // a refused claim stays in view beside the honest one
         beep(780, 0.18);
         beep(1040, 0.3, 0.14);
       });
@@ -524,6 +526,7 @@ export function createCity(host) {
       for (const p of all) {
         hideBags(p);
         p.has = undefined;
+        p.refused = false;
         p.alarm = false;
         if (p.who) p.who.pose = "idle";
         p === home ? label(p, { hosp: "Emergency room", bank: "Blood bank", reg: "Passes requests on" }[p.k], "you") : label(p, p.k === "reg" ? "National Blood Register" : `${km(home.id, p.id)} km away`);

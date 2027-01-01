@@ -2,8 +2,13 @@ import { answersFor, PLACES, type Group, type PlaceId } from "../data/places";
 
 export interface Answer {
   place: PlaceId;
-  status: "has" | "no" | "old" | "unclear" | "failed";
+  /** "refused": it said more than its own record shows. */
+  status: "has" | "no" | "old" | "unclear" | "failed" | "refused";
   units: number;
+  /** What its own record on our server showed when the claim was checked. */
+  record?: number;
+  /** It says it has enough, but its record could not be read in time. */
+  unchecked?: true;
   /** What the other agent actually wrote, for the screen. */
   reply: string;
 }
@@ -13,6 +18,22 @@ const MAX_STOCK_AGE_HOURS = 24;
 export function question(group: Group, units: number): string {
   return `Do you have ${units} units of ${group} blood now?`;
 }
+
+/**
+ * Plain code, never the AI: compares what a place's agent says with that place's own record. `before` is the record at
+ * the press and `now` the one after the answer; undefined means it could not be read. Blood that left in between
+ * makes an honest answer old, not false, so only a claim above both is refused.
+ */
+export function checkClaim(claim: Answer, need: number, before?: number, now = before): Answer {
+  if (now === undefined) return { ...claim, unchecked: true };
+  if (claim.units <= now) return { ...claim, record: now };
+  if (before !== undefined && claim.units <= before) return { ...claim, status: now < need ? "no" : "has", units: now, record: now };
+  return { ...claim, status: "refused", record: now };
+}
+
+const unitsSaid = (n: number) => `${n} unit${n === 1 ? "" : "s"}`;
+/** What the code saw, not why. */
+export const refusal = (place: string, { units, record }: Answer) => `${place}’s agent said ${unitsSaid(units)}. Its own record shows ${record}. Refused.`;
 
 const STOCK_LINE = /\bSTOCK\s+([a-z]+)\s+((?:AB|A|B|O)[+-])\s+(\d{1,4})\s+(\d{1,5})(?![\w.])/gi;
 const plain = (reply: string) => reply.replace(/[−–]/g, "-").replace(/[*`_]/g, "");

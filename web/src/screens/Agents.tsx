@@ -72,14 +72,14 @@ export function Agents({ home, group, units, moves, over, addresses, onAgent }: 
           </button>
         </div>
         <svg className="beams" ref={beams} aria-hidden="true">
-          {others.map((id, i) => <Beam key={id} wide={wide} from={high / 4} to={((i + 0.5) / others.length) * high} did={now[id]?.did} ok={replied(id)?.ok} best={isBest(id, chosen)} />)}
+          {others.map((id, i) => <Beam key={id} wide={wide} from={high / 4} to={((i + 0.5) / others.length) * high} did={now[id]?.did} ok={replied(id)?.ok && now[id]?.did !== "refused"} best={isBest(id, chosen)} />)}
         </svg>
         <ul className="lanes">
           {others.map((id) => {
             const reply = replied(id);
             return (
               <li key={id}>
-                <button className={`node ${busy(now[id])} ${reply?.ok ? "has" : ""} ${isBest(id, chosen) ? "best" : ""}`} onClick={() => onAgent(id)}>
+                <button className={`node ${busy(now[id])} ${reply?.ok && now[id]?.did !== "refused" ? "has" : ""} ${isBest(id, chosen) ? "best" : ""}`} onClick={() => onAgent(id)}>
                   <span className="face"><Bot size={24} aria-hidden="true" /></span>
                   <span><strong>{called(id)}’s agent</strong><small>{doing(now[id])}</small></span>
                   {reply && <Decrypted key={reply.words} text={reply.words!} />}
@@ -105,6 +105,7 @@ const busy = (m?: Move) => (m && ["reading", "opening", "asked", "checking", "co
 function doing(m?: Move): string {
   if (!m) return "Not asked yet";
   if (m.did === "replied") return inUnits(m.words!);
+  if (m.did === "refused") return m.words!.replace(/^.*’s agent said/, "Said");
   if (m.did === "told_staff") return `Told its staff: “${m.words}”`;
   if (m.did === "told_register") return `Told the register: ${m.words}`;
   return { opening: "Its public file is being read", asked: "Got the question", reading: "Reading the question", checking: "Checking its own database", counted: "Writing its reply", silent: "No answer", chose: "" }[m.did];
@@ -119,9 +120,9 @@ function inUnits(line: string): string {
 /** A pulse runs along the line while a message travels (Magic UI, Animated Beam). */
 function Beam({ wide, from, to, did, ok, best }: { wide: number; from: number; to: number; did?: Move["did"]; ok?: boolean; best: boolean }) {
   const d = `M0,${from} C${wide * 0.45},${from} ${wide * 0.55},${to} ${wide},${to}`;
-  const out = did === "opening" || did === "asked" || did === "reading", back = did === "replied";
+  const out = did === "opening" || did === "asked" || did === "reading", back = did === "replied" || did === "refused";
   return (
-    <g className={best ? "best" : ok ? "has" : ""}>
+    <g className={best ? "best" : did === "refused" ? "refused" : ok ? "has" : ""}>
       <path className="wire" d={d} />
       {(out || back) && <path key={out ? "out" : "back"} className={`pulse ${out ? "out" : "back"}`} d={d} pathLength={1} />}
     </g>

@@ -91,3 +91,18 @@ test("the totals", () => {
   hear("end", "remote_call", "c1", { status: "ok", durationMs: 2900, responsePreview: "STOCK eastside AB- 3 0" });
   expect(totals(log)).toEqual({ requests: 3, ai: 1, tokens: 1340, failed: 0, ms: 3900 });
 });
+
+test("a claim compared with its record is a row of its own kind, and is no request to an agent", () => {
+  const check = (id: string, more: object) => recorder.hear({ kind: "record_check", phase: "end", id, peerOrigin: "e.test", wall: 4000, durationMs: 80, check: { place: "eastside", group: "O-", said: 5, before: 0, now: 0, verdict: "refused", ...more } as never });
+  check("check-1", {});
+  expect(row("check-1")).toMatchObject({ kind: "check", peer: "eastside", from: "Lakeside’s page", to: "Eastside’s own record", what: "GET /api/bags/eastside", at: 3000, took: 80, state: "ok", result: "Said 5, record shows 0: refused",
+    got: { agent_said: 5, record_now: 0, record_at_press: 0, verdict: "refused", decided_by: "plain code" } });
+  check("check-2", { before: undefined, now: undefined, verdict: "unchecked" });
+  expect(row("check-2")).toMatchObject({ state: "failed", result: "Said 5, record not read in time: not checked" });
+});
+
+test("a test says what is false in it, in the log itself", () => {
+  recorder.underTest("eastside", 1000);
+  expect(log).toEqual([expect.objectContaining({ kind: "server", peer: "eastside", at: 0, what: "Test: one bank lies", result: "Eastside gets a false number", state: "ok" })]);
+  expect(JSON.stringify(log[0]!.sent)).toContain("Eastside’s own record and every other place stay true");
+});

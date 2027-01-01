@@ -22,6 +22,10 @@ Press **Agents** at the top to watch the agents work: who is asked, who is readi
 
 Press **Log** for every request and its answer: agent to agent, to the AI, to each database and to our server. Each row opens to the exact data sent and received, with the time and the tokens, and the whole log can be downloaded. Keys, room codes and voice call set-up are left out.
 
+Switch on **Test: one bank lies** before you search. Eastside's agent is then given a false number, and our code refuses its claim because Eastside's own record says otherwise.
+
+Press **See the receipt** at the end for every step, its time, and who did it: an agent, plain code or a person.
+
 Press a building in the city, or the name at the top left, to go to another site.
 
 | Site | Address |
@@ -38,7 +42,7 @@ Every place, name, phone number and stock count is made up. This is a demonstrat
 
 1. **One press, two agents.** The hospital's `blood_finder` asks four other websites the same question. At the same time its `storage_agent` checks the hospital's own database. If the blood is already there, nobody else is alarmed.
 2. **Each site answers for itself.** Every site has its own agent, its own web address and its own PostgreSQL database.
-3. **Plain code picks the place, not AI:** the nearest one whose stock is enough and less than a day old. Expired bags are never counted, and the bank's screen says which bag to give first: the one closest to expiry. AI never ranks patients or decides which blood is safe.
+3. **Plain code picks the place, not AI:** the nearest one whose stock is enough and less than a day old. Expired bags are never counted, and the bank's screen says which bag to give first: the one closest to expiry. Before a place is told, its agent's claim is compared with its own record, and a claim of more than the record shows is refused. This works only where there is a record to compare with. AI never ranks patients or decides which blood is safe.
 4. **People agree by voice.** The nearest place's screen rings, its agent writes one line for the staff, and they call. The hospital answers in the browser. If nobody calls in 45 seconds and another place has the blood, that one is told next.
 5. **The register is told.** After a delivery the blood bank's agent reports its new count to the register, and shows the receipt. The number is read from the bank's own database, so neither the AI nor a typed message can change it. The register's page shows each count and when it was reported.
 

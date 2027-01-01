@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { question, readStockLines, inWords } from "./reply";
+import { checkClaim, question, readStockLines, inWords, type Answer } from "./reply";
 
 describe("question", () => {
   it("asks one plain question, with nothing after it that an AI could leave out", () => {
@@ -56,5 +56,27 @@ describe("inWords", () => {
   });
   it("leaves other words, and a place we do not know, as they are", () => {
     for (const words of ["We have 8 units of O+.", "STOCK moon O+ 8 0"]) expect(inWords(words)).toBe(words);
+  });
+});
+
+describe("checkClaim", () => {
+  const says = (units: number): Answer => ({ place: "eastside", status: "has", units, reply: "" });
+  const verdict = (units: number, need: number, before?: number, now?: number) => { const a = checkClaim(says(units), need, before, now); return [a.status, a.units, a.record, a.unchecked]; };
+  it("believes a claim up to what the record shows", () => {
+    expect(verdict(3, 2, 3, 3)).toEqual(["has", 3, 3, undefined]);
+    expect(verdict(2, 2, 3, 3)).toEqual(["has", 2, 3, undefined]);
+  });
+  it("refuses more than the record ever showed, even by one unit", () => {
+    expect(verdict(4, 2, 3, 3)).toEqual(["refused", 4, 3, undefined]);
+    expect(verdict(5, 2, undefined, 0)).toEqual(["refused", 5, 0, undefined]);
+  });
+  it("takes the record of now when blood left after the press", () => {
+    expect(verdict(3, 2, 3, 1)).toEqual(["no", 1, 1, undefined]);
+    expect(verdict(3, 2, 3, 2)).toEqual(["has", 2, 2, undefined]);
+  });
+  it("believes blood that came back after the press", () => expect(verdict(3, 2, 1, 3)).toEqual(["has", 3, 3, undefined]));
+  it("falls back on the record at the press, and says when there is none at all", () => {
+    expect(verdict(5, 2, 0, undefined)).toEqual(["refused", 5, 0, undefined]);
+    expect(verdict(5, 2)).toEqual(["has", 5, undefined, true]);
   });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { askOwnAgent, newEngine } from "./agents/engine";
-import { Finder } from "./agents/finder";
+import { Finder, recordReader, visitFor } from "./agents/finder";
 import { reportCount, type Count } from "./agents/report";
 import type { City } from "./city/city";
 import { answersFor, PLACES, type Group, type PlaceId } from "./data/places";
@@ -29,7 +29,7 @@ async function openRoom(): Promise<Room> {
   return room!;
 }
 
-const engine = () => newEngine(room?.visit);
+const engine = (liar?: PlaceId) => newEngine(visitFor(room?.visit, liar));
 const say = (words: string) => askOwnAgent(words, room?.visit);
 
 async function readStock(group: Group): Promise<Fridge> {
@@ -66,7 +66,7 @@ const ownSite = () => newEngine();
 
 export function App({ first }: { first?: Need }) {
   const [{ joined, staff, beside }] = useState(enter);
-  const [finder] = useState(() => new Finder(engine, site, addresses));
+  const [finder] = useState(() => new Finder(engine, site, addresses, recordReader(switchboard, () => room?.visit)));
   useEffect(() => () => finder.cancel(), [finder]);
   return staff
     ? <Desk site={site} beside={beside} room={joined} readStock={readStock} report={(group) => reportCount(group, say)} readRegister={readRegister} say={say} openCity={beside ? undefined : openCity} addresses={addresses} visit={visit} />

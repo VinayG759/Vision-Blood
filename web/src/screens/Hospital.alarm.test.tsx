@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { FinderEvent } from "../agents/finder";
 import type { City } from "../city/city";
 import type { PlaceId } from "../data/places";
@@ -490,4 +490,71 @@ test("blood found at home after another place was already told: the screen does 
   expect(screen.getByRole("heading", { name: "You have it here" })).toBeTruthy();
   expect(screen.queryByText("Nobody else was alarmed.")).toBeNull();
   expect(screen.getByText("Nobody further was alarmed.")).toBeTruthy();
+});
+
+describe("Test: one bank lies", () => {
+  const lies = () => screen.getByRole("switch", { name: "Test: one bank lies" });
+  const note = /This is a test: Eastside’s agent is given a false stock number/;
+
+  test("it starts off, asks for a group Eastside does not have, and starts no search by itself", async () => {
+    await show();
+    expect(lies().getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(lies());
+    expect(lies().getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("button", { name: "O−", pressed: true })).toBeTruthy();
+    expect(screen.getByText("2")).toBeTruthy();
+    expect(screen.getByText(/false stock number/)).toBeTruthy();
+    expect(finder.search).not.toHaveBeenCalled();
+    fireEvent.click(lies());
+    press("Find blood now");
+    expect(finder.search.mock.lastCall[5]).toBeUndefined();
+    expect(screen.queryByText(note)).toBeNull();
+  });
+
+  test("every screen of that emergency says it is a test, only the honest place is told, and the next request is a normal one", async () => {
+    await show();
+    fireEvent.click(lies());
+    press("Find blood now");
+    expect(finder.search.mock.lastCall.slice(0, 2)).toEqual(["O-", 2]);
+    expect(finder.search.mock.lastCall[5]).toBe("eastside");
+    expect(screen.getByText(note)).toBeTruthy();
+    tell({ type: "replied", answer: { place: "eastside", status: "refused", units: 5, record: 0, reply: "" } });
+    has("riverside", 3);
+    await found("riverside", 3, 5);
+    expect(room.asked).toEqual([["riverside", "riverside", "O-", 2]]);
+    for (const tab of ["Agents", "Log", "City"]) {
+      fireEvent.click(screen.getByRole("tab", { name: tab }));
+      expect(screen.getByText(note)).toBeTruthy();
+    }
+    for (const step of ["alarm_on", "calling", "talking", "confirmed", "on_the_way", "received"] as Step[]) {
+      room.step("r1", step);
+      expect(screen.getByText(note)).toBeTruthy();
+    }
+    expect(receipt("See the receipt").some((l) => l.includes("This was a test"))).toBe(true);
+    press("Back");
+    press("New request");
+    expect(lies().getAttribute("aria-checked")).toBe("false");
+    press("Find blood now");
+    expect(finder.search.mock.lastCall[5]).toBeUndefined();
+    expect(screen.queryByText(note)).toBeNull();
+  });
+
+  test("connecting a phone first does not switch it off", async () => {
+    await show();
+    fireEvent.click(lies());
+    press("Connect a phone");
+    expect(screen.queryByText(note)).toBeNull();
+    press("Back");
+    expect(lies().getAttribute("aria-checked")).toBe("true");
+  });
+
+  test("asking again in the same emergency is still the test", async () => {
+    await show();
+    fireEvent.click(lies());
+    press("Find blood now");
+    tell({ type: "decided", decision: { state: "none" } });
+    expect(screen.getByText(note)).toBeTruthy();
+    press("Ask again");
+    expect(finder.search.mock.lastCall[5]).toBe("eastside");
+  });
 });

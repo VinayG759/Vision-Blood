@@ -185,3 +185,23 @@ describe("after a place that was told did not call", () => {
     expect(told({ ...story, ending: "none" }).at(-1)).toBe("50010 code: No other place confirmed enough, so the page showed who to call");
   });
 });
+
+test("a refused claim, in a test that says it is one", () => {
+  const words = "Eastside’s agent said 5 units. Its own record shows 0. Refused.";
+  const story: Story = { ...normal, liar: "eastside", register: undefined, answers: { ...normal.answers, eastside: { ...answer("eastside", "refused", 5), record: 0 } },
+    moves: [...asked, replied("lakeside", 2_000), replied("eastside", 3_000), { who: "eastside", did: "refused", ok: false, words, at: 3_100 }, replied("riverside", 3_300), chose("Riverside", 3_400)],
+    requests: [request("r1", "riverside", "received", 4_000, DELIVERED)] };
+  expect(makeReceipt(story).result).toBe("Test. Received from Riverside Blood Bank, 5 km away");
+  const lines = told(story);
+  expect(lines[1]).toBe("0 person: This was a test: Eastside’s agent was given a false stock number");
+  expect(lines).toContain("3000 agent: Eastside’s agent: says it has 5 units");
+  expect(lines).toContain("3100 code: Eastside’s agent said 5 units. Its own record shows 0. Refused");
+  expect(makeReceipt(normal).result).not.toMatch(/Test/);
+});
+
+test("a claim that could not be checked says so, and one still being checked when it ended is not an answer yet", () => {
+  const unchecked = { ...normal, answers: { ...normal.answers, eastside: { ...answer("eastside", "has", 3), unchecked: true as const } } };
+  expect(told(unchecked)).toContain("3900 agent: Eastside’s agent: has 3 units, not checked against its record");
+  const { eastside: _, ...rest } = normal.answers;
+  expect(told({ ...normal, answers: rest })).toContain("3900 agent: Eastside’s agent: answered, but its claim was not checked yet");
+});

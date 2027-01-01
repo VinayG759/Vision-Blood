@@ -1,7 +1,7 @@
-import { PLACES, type PlaceId } from "../data/places";
+import { PLACES, type Group, type PlaceId } from "../data/places";
 import { called, type Who } from "./moves";
 
-export type Kind = "agent" | "ai" | "database" | "server";
+export type Kind = "agent" | "ai" | "database" | "check" | "server";
 
 /** One request and its answer. */
 export interface Entry {
@@ -28,6 +28,9 @@ export interface Entry {
 /** A message between this page and our own server. Most go one way, so only a request has `took`. */
 export interface Wire { what: string; result: string; sent?: unknown; got?: unknown; ok: boolean; took?: number; peer?: PlaceId }
 
+/** A place's claim compared with its own record. Undefined means the record could not be read. */
+export interface Check { place: PlaceId; group: Group; said: number; before?: number; now?: number; verdict: "matches" | "changed" | "refused" | "unchecked" }
+
 /** What the engine reports. Only the fields named here are ever read, so nothing else can reach the log. */
 export interface EngineEvent {
   kind: string; phase: string; id?: string; parent?: string | null; wall?: number; durationMs?: number; status?: string; error?: string;
@@ -36,6 +39,8 @@ export interface EngineEvent {
   method?: string; url?: string; fetchedUrls?: Record<string, string | null>; requestPayload?: { user_message?: { text?: string } }; responsePreview?: string;
   model?: string; endpoint?: string; toolNames?: string[]; finishReason?: string; usage?: { prompt_tokens?: number; completion_tokens?: number } | null;
   messages?: Message[]; content?: string; toolCalls?: unknown[];
+  /** Not the engine's: our own code compared a claim with a record. */
+  check?: Check;
 }
 interface Message { role: string; content?: string | null; tool_call_id?: string }
 interface Span { parent?: string; origin?: string; agent?: string }
@@ -55,6 +60,7 @@ export class Recorder {
   hear(e: EngineEvent): void {
     if (e.kind === "ai_request") return this.aiRequest(e);
     if (e.kind === "ai_reply") return this.aiReply(e);
+    if (e.check) return this.checked(e, e.check);
     if (e.phase === "start") this.start(e);
     if (e.phase === "end") this.end(e);
   }
@@ -62,6 +68,20 @@ export class Recorder {
   wire({ what, result, sent, got, ok, took, peer }: Wire, now = Date.now()): void {
     const page = `${PLACES[this.home].short}’s page`, [from, to] = sent ? [page, "Our server"] : ["Our server", page];
     this.add({ id: `w${this.entries.length}`, kind: "server", peer, from, to, what, at: now - (took ?? 0) - this.pressedAt, took, state: ok ? "ok" : "failed", result, sent, got });
+  }
+
+  /** Written first, so that the false number further down is never taken for a real one. */
+  underTest(place: PlaceId, now = Date.now()): void {
+    const { short } = PLACES[place];
+    this.add({ id: "test", kind: "server", peer: place, from: `${PLACES[this.home].short}’s page`, to: "Our server", what: "Test: one bank lies", at: now - this.pressedAt, state: "ok", result: `${short} gets a false number`,
+      sent: { test: `For this search only, the stock number our server gives to ${short}’s agent is false: 5 units too many. ${short}’s own record and every other place stay true.` } });
+  }
+
+  private checked(e: EngineEvent, { place, group, said, before, now, verdict }: Check): void {
+    const record = now ?? before, page = `${PLACES[this.home].short}’s page`;
+    const result = { matches: `Said ${said}, record shows ${record}: fine`, changed: `Said ${said}, record shows ${record} now and ${before} at the press: blood left`, refused: `Said ${said}, record shows ${record}: refused`, unchecked: `Said ${said}, record not read in time: not checked` }[verdict];
+    this.add({ id: e.id!, kind: "check", peer: this.hosts.get(e.peerOrigin!), from: page, to: `${PLACES[place].short}’s own record`, what: `GET /api/bags/${place}`, at: e.wall! - this.pressedAt, took: e.durationMs,
+      state: verdict === "unchecked" ? "failed" : "ok", result, sent: { place, group }, got: { agent_said: said, record_now: now ?? "not read", record_at_press: before ?? "not read", verdict, decided_by: "plain code" } });
   }
 
   private start(e: EngineEvent): void {

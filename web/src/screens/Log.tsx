@@ -1,11 +1,11 @@
-import { ArrowRight, Bot, BrainCircuit, Check, ChevronRight, Database, Download, FileText, LoaderCircle, Server, X, type LucideIcon } from "lucide-react";
+import { ArrowRight, Bot, BrainCircuit, Check, ChevronRight, Database, Download, FileText, LoaderCircle, Scale, Server, X, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { agentName, inOrder, totals, type Entry, type Kind } from "../agents/log";
 import type { Who } from "../agents/moves";
 import { PLACES, type PlaceId } from "../data/places";
 import "./log.css";
 
-const KINDS: [Kind, string, LucideIcon][] = [["agent", "Agent to agent", Bot], ["ai", "AI", BrainCircuit], ["database", "Database", Database], ["server", "Our server", Server]];
+const KINDS: [Kind, string, LucideIcon][] = [["agent", "Agent to agent", Bot], ["ai", "AI", BrainCircuit], ["database", "Database", Database], ["check", "Record checks", Scale], ["server", "Our server", Server]];
 const ICONS = Object.fromEntries(KINDS.map(([kind, , icon]) => [kind, icon])) as Record<Kind, LucideIcon>;
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
