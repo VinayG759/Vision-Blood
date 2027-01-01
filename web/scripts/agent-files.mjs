@@ -5,6 +5,7 @@ import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { CUSTOMS } from "../src/agents/customs.ts";
 import { PLACES } from "../src/data/places.ts";
 
 export const SITES = ["lakeside", "northgate", "eastside", "riverside", "register"];
@@ -51,9 +52,10 @@ export async function buildAgentFiles(site, env, out) {
     rules: await text("shared-rules.txt"),
     stock_answer: await text("stock-answer.txt"),
     alert: await text("alert.txt"),
-    link_labels: JSON.stringify(Object.fromEntries(partners.map((s, i) => [urls[i], PLACES[s].name]))),
+    customs: CUSTOMS,
+    link_labels: JSON.stringify(Object.fromEntries([...partners.map((s, i) => [urls[i], PLACES[s].name]), ...(hospital ? [[CUSTOMS, "Agent Customs"]] : [])])),
     partner_tools: partners.map((s) => `${s}_blood`).join(", "),
-    tools: JSON.stringify([...actions.map((a) => `website_${a}`), "storage_agent", ...urls, ...(hospital ? ["outside_reader"] : [])]),
+    tools: JSON.stringify([...actions.map((a) => `website_${a}`), "storage_agent", ...urls, ...(hospital ? ["outside_reader", "site_checker"] : [])]),
   };
   const hocon = (await text(hospital ? "hospital.hocon" : "holder.hocon")).replace(/<<(\w+)>>/g, (_, key) => {
     if (!(key in fill)) throw new Error(`Nothing fills <<${key}>>.`);
@@ -66,7 +68,7 @@ export async function buildAgentFiles(site, env, out) {
     brand: me.name,
     networks: [{ name, front_man: front, hocon: `./${name}.network.json`, description, tags: ["agentified-website"], sample_queries: [] }],
     llm_router: { base_url: `${at.switchboard}/v1`, publisher_funded: true, mock: false, byok_router: "https://api.otari.ai/api/v1" },
-    allowed_peers: partners.map((s) => new URL(at[s]).origin),
+    allowed_peers: [...partners.map((s) => at[s]), ...(hospital ? [CUSTOMS] : [])].map((url) => new URL(url).origin),
     peer_policy: { mode: "closed", deny_origins: [], note: hospital ? "Calls only the sites in allowed_peers, after the visitor agrees." : "Calls no other site." },
     agent_mcp: { protocol: "nsdeploy-agent-mcp/v1", network: name, front_man: front, available: false, reason: "This is a static bundle; a public MCP facade requires an application host." },
     theme: { primary: "#0b1f2e" },

@@ -2,6 +2,7 @@
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { CustomsReport } from "../agents/customs";
 import type { Checked, OutsideReply } from "../agents/outside";
 import { Connect } from "./Connect";
 
@@ -14,10 +15,12 @@ const ask = vi.fn((_e: unknown, _url: string, _text: string, on?: (words: string
   raw = (words) => act(() => on!(words));
   return new Promise<OutsideReply>((r) => { finishAsk = (reply) => r({ raw: "", seconds: 6.2, status: "unclear", ...reply }); });
 });
+let finishCustoms: (r: Partial<CustomsReport>) => Promise<void>;
+const customs = vi.fn((_e: unknown, _url: string, _leave?: AbortSignal) => new Promise<CustomsReport>((r) => { finishCustoms = (report) => act(async () => r({ verdict: "CLEARED", findings: [], more: 0, ...report })); }));
 const onSite = vi.fn(), onBack = vi.fn();
 beforeEach(() => {
   vi.clearAllMocks();
-  render(<Connect newEngine={async () => engine} onSite={onSite} onBack={onBack} check={check} ask={ask} />);
+  render(<Connect newEngine={async () => engine} onSite={onSite} onBack={onBack} check={check} ask={ask} customs={customs} />);
 });
 afterEach(cleanup);
 
@@ -29,7 +32,8 @@ async function toReady() {
   await press("Check my site");
   await act(async () => finishCheck({ ok: true, ...SITE }));
 }
-async function toAsking() { await toReady(); await press("Ask"); }
+async function toCustoms() { await toReady(); await press("Ask"); }
+async function toAsking() { await toCustoms(); await finishCustoms({}); }
 
 test("a tick appears only when that step has passed", async () => {
   await user.type(link(), "https://bikes.example{Enter}");
@@ -76,7 +80,7 @@ test("shows the exact question and address, and nothing is sent before the press
   await toReady();
   expect(await title("Ready to ask your site")).toBeTruthy();
   expect(screen.getByLabelText("Message")).toHaveProperty("value", "Do you have 2 units of AB- blood right now?");
-  expect(screen.getByText(/https:\/\/bikes\.example\/shop/)).toBeTruthy();
+  expect(screen.getByText("It goes to Bike repair shop, at https://bikes.example/shop")).toBeTruthy();
   expect(ask).not.toHaveBeenCalled();
   expect(onSite).toHaveBeenLastCalledWith({ state: "ready", note: "Not verified" });
 });
@@ -90,6 +94,7 @@ test("an edited question is what is sent, and it stops at 140 characters", async
   await user.paste("y".repeat(150));
   expect(screen.getByText(/140 of 140 characters/)).toBeTruthy();
   await press("Ask");
+  await finishCustoms({});
   expect(ask.mock.calls[0]!.slice(0, 3)).toEqual([engine, SITE.url, "y".repeat(140)]);
 });
 
@@ -149,7 +154,7 @@ test("an old check cannot speak into a new one", async () => {
 test("the help lists the steps and every common error, then comes back", async () => {
   await press("Steps and common errors");
   expect(await title("How to connect your site")).toBeTruthy();
-  expect(screen.getAllByRole("row")).toHaveLength(10);
+  expect(screen.getAllByRole("row")).toHaveLength(11);
   await press("Connect my site");
   expect(await title("Connect your own site")).toBeTruthy();
   await press("Back");
@@ -159,4 +164,97 @@ test("the help lists the steps and every common error, then comes back", async (
 
 test("other people's sites are not offered: only a link the visitor gives", () => {
   expect(screen.queryByRole("button", { name: /public/i })).toBeNull();
+});
+
+const DENIED: Partial<CustomsReport> = { verdict: "DENIED", findings: [{ severity: "critical", title: "Asks for a card number", where: "agent desk" }], more: 2 };
+const page = () => document.body.textContent!;
+
+test("before the press: says who gets the address and the exact words, and nothing has gone to them", async () => {
+  await toReady();
+  expect(screen.getByText(/Agent Customs, another team’s agent, checks your site/)).toBeTruthy();
+  expect(screen.getByText("“Inspect https://bikes.example/shop”")).toBeTruthy();
+  expect(customs).not.toHaveBeenCalled();
+});
+
+test("the check comes first, and our question waits for it", async () => {
+  await toCustoms();
+  expect(await title("Agent Customs is checking your site…")).toBeTruthy();
+  expect(customs.mock.calls[0]!.slice(0, 2)).toEqual([engine, SITE.url]);
+  expect(ask).not.toHaveBeenCalled();
+  expect(onSite).toHaveBeenLastCalledWith({ state: "asking", note: "Being checked, not verified" });
+});
+
+test.each([["CLEARED", "It cleared this site."], ["CONDITIONS", "It cleared this site, with conditions."]] as const)("%s: the question goes, the finding stays on screen, and the site is still not verified", async (verdict, words) => {
+  await toCustoms();
+  await finishCustoms({ verdict });
+  expect(ask).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("Checked by Agent Customs, another team’s agent")).toBeTruthy();
+  expect(page()).toContain(`${words} That does not verify it.`);
+  expect(onSite).toHaveBeenLastCalledWith({ state: "asking", note: "Asking, not verified" });
+});
+
+test("a bad verdict warns with its worst findings, and the visitor decides", async () => {
+  await toCustoms();
+  await finishCustoms(DENIED);
+  expect(await title("Agent Customs warns about this site")).toBeTruthy();
+  expect(page()).toContain("It denied this site entry. Your question has not been sent.");
+  expect(screen.getByText("Asks for a card number")).toBeTruthy();
+  expect(screen.getByText("critical, agent desk")).toBeTruthy();
+  expect(screen.getByText("And 2 more.")).toBeTruthy();
+  expect(ask).not.toHaveBeenCalled();
+  expect(onSite).toHaveBeenLastCalledWith({ state: "ready", note: "Not verified" });
+  await press("Ask anyway");
+  expect(ask).toHaveBeenCalledTimes(1);
+  expect(page()).toContain("It denied this site entry.");
+});
+
+test.each([["silent", "Agent Customs did not answer."], ["could_not", "Agent Customs could not check this site."]] as const)("%s: says so and carries on, without claiming a check", async (verdict, words) => {
+  await toCustoms();
+  await finishCustoms({ verdict });
+  expect(ask).toHaveBeenCalledTimes(1);
+  expect(screen.getByText(words)).toBeTruthy();
+  expect(page()).not.toContain("Checked by");
+});
+
+test("an engine that does not start: Agent Customs did not answer", async () => {
+  customs.mockImplementationOnce(async () => { throw new Error("no engine"); });
+  await toCustoms();
+  expect(await screen.findByText("Agent Customs did not answer.")).toBeTruthy();
+  expect(ask).toHaveBeenCalledTimes(1);
+});
+
+test("words from their reply are only shown, never run", async () => {
+  await toCustoms();
+  await finishCustoms({ ...DENIED, findings: [{ severity: "critical", title: "<img src=x onerror=alert(1)>", where: "<b>desk</b>" }] });
+  expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeTruthy();
+  expect(document.querySelector("img, b")).toBeNull();
+});
+
+test("a site is checked once, however many questions follow", async () => {
+  await toAsking();
+  await act(async () => finishAsk({ status: "cannot_help", raw: "We fix bikes." }));
+  await press("Ask something else");
+  expect(screen.getByText("Checked by Agent Customs, another team’s agent")).toBeTruthy();
+  await press("Ask");
+  expect(customs).toHaveBeenCalledTimes(1);
+  expect(ask).toHaveBeenCalledTimes(2);
+});
+
+test("leaving while it checks stops the check, and no question is sent", async () => {
+  await toCustoms();
+  const leave = customs.mock.calls[0]![2]!;
+  await press("Use another link");
+  expect(leave.aborted).toBe(true);
+  await finishCustoms({});
+  expect(ask).not.toHaveBeenCalled();
+});
+
+test("one of our own sites is never sent to Agent Customs", async () => {
+  await user.type(link(), "https://vision-blood-eastside.vercel.app");
+  await press("Check my site");
+  await act(async () => finishCheck({ ok: true, ...SITE, url: "https://vision-blood-eastside.vercel.app/eastside_blood" }));
+  expect(page()).not.toContain("Agent Customs");
+  await press("Ask");
+  expect(customs).not.toHaveBeenCalled();
+  expect(ask).toHaveBeenCalledTimes(1);
 });
