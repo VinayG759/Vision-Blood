@@ -20,8 +20,9 @@ export async function buildSites(env) {
     await cp(page, out, { recursive: true });
     const fill = {
       KIND: PLACES[site].kind,
-      NAME: PLACES[site].name,
-      DESCRIPTION: PLACES[site].kind === "hospital" ? "Finds blood in an emergency by asking every other place's agent at once." : "Its agent tells hospitals how much blood it has.",
+      TITLE: site === "lakeside" ? "Vision Blood: finds the blood a hospital does not have" : `${PLACES[site].name} | Vision Blood`,
+      ADDRESS: at[site],
+      DESCRIPTION: PLACES[site].kind === "hospital" ? "In an emergency, one press asks the agents of every connected hospital and blood bank for blood at the same time. A demonstration with made-up places." : "Its agent tells hospitals how much blood it has. A demonstration with made-up places.",
       SITE: JSON.stringify({ site, switchboard: at.switchboard, addresses: Object.fromEntries(SITES.map((s) => [s, at[s]])) }),
     };
     await writeFile(path.join(out, "index.html"), html.replace(/%([A-Z]+)%/g, (_, key) => fill[key]));
