@@ -47,7 +47,7 @@
 .telling p { font-size: 19px; font-weight: 600; text-wrap: balance; }
 .telling .chip { flex: none; }
 
-@media (max-width: 1150px) {
+@container page (max-width: 1150px) {
   .tools .chip span { display: none; }
   .net { grid-template-columns: minmax(230px, 1fr) minmax(50px, 0.4fr) minmax(320px, 1.5fr); }
   .node code { display: none; }
