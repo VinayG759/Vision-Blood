@@ -3,10 +3,18 @@ import { savedKey } from "./key";
 import type { OutsideEngine } from "./outside";
 
 /** The organisers' runtime is served next to the page, unbundled, exactly as they publish it.
- *  It is fetched when the page opens, so the press in an emergency does not wait for it. */
+ *  It is about 30 files. Asked for together with the letters and the city, some connections were cut, so it comes after them. */
 const RUNTIME = "/runtime";
-let runtime = load();
-runtime.catch(() => {}); // newEngine tries again and reports it
+let runtime: ReturnType<typeof load> | undefined;
+/** Loads it once. After a failure the next call tries again. */
+const loaded = () => (runtime = runtime?.catch(load) ?? load());
+
+/** Fetches the runtime once the page is drawn and has its letters, so the press in an emergency does not wait for it. */
+export async function prepareAgents() {
+  await new Promise(requestAnimationFrame);
+  await document.fonts.ready;
+  await loaded().catch(() => {}); // newEngine tries again and reports it
+}
 
 async function load() {
   const [{ Engine }, { setActionWindowPrompt }, { LlmClient }] = await Promise.all([
@@ -23,8 +31,7 @@ async function load() {
 
 /** `visit` says whose copy of the stock the agents read. It travels as private context, so no AI sees it. */
 export async function newEngine(visit?: string): Promise<FinderEngine & OutsideEngine> {
-  runtime = runtime.catch(load);
-  const Engine = await runtime;
+  const Engine = await loaded();
   const own = savedKey();
   const engine = new Engine({ originUrl: location.origin, sandboxWorkerUrl: `${RUNTIME}/sandbox-worker.js`, byokKey: own?.key, routerOverride: own?.router, modelOverride: own?.model });
   if (visit) engine.keepSlyData({ visit });

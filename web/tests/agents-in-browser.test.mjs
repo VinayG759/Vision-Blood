@@ -63,6 +63,46 @@ test("a question the person did not agree to reaches no one", async () => {
   expect(run.replies).toEqual([]);
 }, 30_000);
 
+/** Opens a page and notes what it asks for and what has arrived, in order. `hold` never arrives. */
+async function opened(address, { width = 1366, hold } = {}) {
+  const page = await sites.browser.newPage({ viewport: { width, height: 768 } }), order = [];
+  const what = (r) => /runtime|city|woff2/.exec(new URL(r.url()).pathname)?.[0].replace("woff2", "letters");
+  page.on("request", (r) => what(r) && order.push(`asks ${what(r)}`));
+  page.on("requestfinished", (r) => what(r) && order.push(`has ${what(r)}`));
+  if (hold) await page.route(hold, () => {});
+  await page.goto(address);
+  const until = (word) => expect.poll(() => order.includes(word), { timeout: 10_000 }).toBe(true);
+  return { page, order, until };
+}
+
+// Asked for all at once, the city, the letters and the 30 agent files made some connections break.
+test.each(["8103/", "8101/?start"])("the agents' files are asked for only when the city has arrived: %s", async (at) => {
+  const { page, order, until } = await opened(`http://localhost:${at}`);
+  await until("has runtime");
+  expect(order.indexOf("has city")).toBeGreaterThan(-1);
+  expect(order.indexOf("asks runtime")).toBeGreaterThan(order.indexOf("has city"));
+  await page.close();
+}, 30_000);
+
+test.each([["a phone", "8103/", 390], ["beside the hospital", "8103/?desk&beside", 460], ["beside, in a wide frame", "8103/?desk&beside", 1366], ["the landing page", "8101/", 1366]])("without a city the agents' files still come by themselves: %s", async (_, at, width) => {
+  const { page, order, until } = await opened(`http://localhost:${at}`, { width });
+  await until("has runtime");
+  expect(order).not.toContain("asks city");
+  const before = order.slice(0, order.indexOf("asks runtime")), times = (word) => before.filter((one) => one === word).length;
+  expect(times("has letters")).toBeGreaterThan(0);
+  expect(times("has letters")).toBe(times("asks letters"));
+  await page.close();
+}, 30_000);
+
+test("a press before the city has arrived does not wait for it", async () => {
+  const { page, order, until } = await opened("http://localhost:8101/?start", { hold: /assets\/city/ });
+  await until("asks city");
+  expect(order).not.toContain("asks runtime");
+  await page.getByRole("button", { name: "Find blood now" }).click();
+  await until("has runtime");
+  await page.close();
+}, 30_000);
+
 test("no key ever leaves the browser", () => {
   expect(model.seen.length).toBeGreaterThan(0);
   expect(model.seen.every((s) => s.key === "")).toBe(true);

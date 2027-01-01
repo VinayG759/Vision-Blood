@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { askOwnAgent, newEngine } from "./agents/engine";
+import { askOwnAgent, newEngine, prepareAgents } from "./agents/engine";
 import { Finder, recordReader, visitFor } from "./agents/finder";
 import { reportCount, type Count } from "./agents/report";
 import type { City } from "./city/city";
@@ -46,6 +46,8 @@ async function readRegister(): Promise<Count[]> {
   return reply.json();
 }
 
+const NO_CITY = "(max-width: 700px)"; // as in styles.css
+
 /** Phones have no city, so its code is only fetched once there is room for it on the screen. */
 async function openCity(host: HTMLElement): Promise<City> {
   await new Promise<void>((roomy) => {
@@ -57,6 +59,7 @@ async function openCity(host: HTMLElement): Promise<City> {
     watch.observe(host);
   });
   const [{ createCity }] = await Promise.all([import("./city/city"), document.fonts.ready]);
+  void prepareAgents();
   return createCity(host);
 }
 
@@ -68,6 +71,7 @@ export function App({ first }: { first?: Need }) {
   const [{ joined, staff, beside }] = useState(enter);
   const [finder] = useState(() => new Finder(engine, site, addresses, recordReader(switchboard, () => room?.visit)));
   useEffect(() => () => finder.cancel(), [finder]);
+  useEffect(() => { if (beside || matchMedia(NO_CITY).matches) void prepareAgents(); }, [beside]); // otherwise openCity does
   return staff
     ? <Desk site={site} beside={beside} room={joined} readStock={readStock} report={(group) => reportCount(group, say)} readRegister={readRegister} say={say} openCity={beside ? undefined : openCity} addresses={addresses} visit={visit} />
     : <Hospital home={site} first={first} finder={finder} openCity={openCity} say={say} addresses={addresses} openRoom={openRoom} joined={joined} newEngine={ownSite} visit={visit} />;
