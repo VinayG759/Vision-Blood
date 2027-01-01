@@ -2,6 +2,7 @@
 // tested without spending anything. It proves the plumbing, never that a real model behaves.
 import { readFileSync } from "node:fs";
 import http from "node:http";
+import { text as readText } from "node:stream/consumers";
 
 const text = (m) => (typeof m?.content === "string" ? m.content : (m?.content ?? []).map((p) => p.text ?? "").join(""));
 
@@ -72,8 +73,8 @@ export function startFakeModel(port, slow = 0) {
     }
     if (url.pathname === "/api/rooms") return res.writeHead(503, cors).end(); // no switchboard here: the search must work without it
     if (req.method !== "POST") return res.writeHead(204, cors).end();
-    let raw = "";
-    for await (const chunk of req) raw += chunk;
+    const raw = await readText(req).catch(() => null); // the page left before it had sent everything
+    if (raw === null) return;
     const body = JSON.parse(raw);
     if (slow) await new Promise((r) => setTimeout(r, slow * (0.6 + Math.random())));
     const a = answer(body);
