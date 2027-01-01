@@ -11,4 +11,5 @@
 /* The green result leaves the city at least 45% of the height here too. */
 .sides:has(> .beside) .sub:has(> .call) { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .sides:has(> .beside) .sub > .call { flex: none; margin: 0; }
-.sides:has(> .beside) .cards li { min-height: 118px; }
+.sides:has(> .beside) .cards li { min-height: 118px; padding: 12px 10px; }
+.sides:has(> .beside) .cards .far { font-size: 32px; }

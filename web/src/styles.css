@@ -68,7 +68,7 @@ h1 { font: 700 clamp(44px, 4.5cqi, 62px) / 1 var(--big); text-wrap: balance; }
 .line { font: 700 30px/1.05 var(--big); }
 .sub { font-size: 19px; line-height: 1.32; text-wrap: pretty; }
 .sub small { display: block; font-size: 16px; }
-.middle { flex: 1.75 1 440px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.middle { container: middle / inline-size; flex: 1.75 1 440px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
 .actions { flex: 0.74 1 270px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .act .actions { flex: 0.9 1 420px; flex-direction: row; }
 .act .actions > * { flex: 1; }
@@ -130,13 +130,17 @@ h1 { font: 700 clamp(44px, 4.5cqi, 62px) / 1 var(--big); text-wrap: balance; }
 .flaps span::after { content: ""; position: absolute; inset: 50% 0 auto; height: 2px; background: #000; }
 @keyframes splitFlap { 0% { transform: rotateX(-90deg); } 60% { transform: rotateX(16deg); } }
 
-@container page (max-width: 1150px) {
-  .middle:has(.cards) { flex-basis: 100%; }
-  .actions { flex-grow: 1; }
+/* five cards side by side need this much; with less, the number gives way so that its tick stays inside */
+@container middle (max-width: 780px) {
   .cards { gap: 8px; }
   .cards li { padding: 12px 10px; }
   .cards .far { font-size: 32px; gap: 4px; }
   .cards .far svg { width: 22px; }
+}
+
+@container page (max-width: 1150px) {
+  .middle:has(.cards) { flex-basis: 100%; }
+  .actions { flex-grow: 1; }
   .phones { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
   .phones a { padding: 12px 10px; }
   .phones .number { font-size: 25px; }
@@ -144,8 +148,8 @@ h1 { font: 700 clamp(44px, 4.5cqi, 62px) / 1 var(--big); text-wrap: balance; }
 
 @media (min-width: 701px) {
   @container page (max-width: 1150px) {
-    .row:has(.groups) .actions { flex-basis: 100%; flex-flow: row wrap; align-items: flex-end; }
-    .row:has(.groups) .actions > * { flex: 1 1 210px; }
+    .row:has(.groups, .cards) .actions { flex-basis: 100%; flex-flow: row wrap; align-items: flex-end; }
+    .row:has(.groups, .cards) .actions > * { flex: 1 1 210px; align-self: flex-end; }
   }
 }
 
