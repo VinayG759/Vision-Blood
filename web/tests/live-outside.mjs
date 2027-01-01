@@ -6,7 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright-core";
 
-const HOSPITAL = "https://vision-blood-lakeside.vercel.app/";
+const HOSPITAL = "https://vision-blood-lakeside.vercel.app/?start";
 const [list, out] = process.argv.slice(2);
 const file = path.join(out, "results.json");
 const results = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};

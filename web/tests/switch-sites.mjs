@@ -3,7 +3,7 @@
 import path from "node:path";
 import { chromium } from "playwright-core";
 
-const [out, start = "http://localhost:8101/"] = process.argv.slice(2);
+const [out, start = "http://localhost:8101/?start"] = process.argv.slice(2);
 const browser = await chromium.launch({ channel: "chrome", args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
 const said = [];
 const open = async (viewport) => {

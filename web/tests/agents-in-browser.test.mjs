@@ -83,7 +83,7 @@ test.each(SITES)("the organisers' partner check accepts %s, asked from a strange
 async function onPage(use) {
   const page = await sites.browser.newPage({ viewport: { width: 1366, height: 768 } });
   try {
-    await page.goto("http://localhost:8101/");
+    await page.goto("http://localhost:8101/?start");
     await use(page);
   } finally {
     await page.close();
@@ -154,7 +154,7 @@ test("a computer with no graphics chip still searches at once, without the 3D", 
   const slow = await chromium.launch({ channel: "chrome", args: ["--disable-gpu"] });
   try {
     const page = await slow.newPage({ viewport: { width: 1280, height: 900 } });
-    await page.goto("http://localhost:8101/");
+    await page.goto("http://localhost:8101/?start");
     await page.locator(".label.you").waitFor({ timeout: 10_000 });
     await page.getByRole("button", { name: "Find blood now" }).click({ timeout: 2_000 });
     await page.getByRole("heading", { name: "Eastside is the nearest" }).waitFor({ timeout: 10_000 });

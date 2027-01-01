@@ -17,7 +17,7 @@ const speed = () => page.evaluate(() => new Promise((done) => {
   requestAnimationFrame(function step(now) { n++; now - from > 3000 ? done(Math.round((n * 1000) / (now - from))) : requestAnimationFrame(step); });
 }));
 
-await page.goto(`http://localhost:${port}/`);
+await page.goto(`http://localhost:${port}/?start`);
 await page.waitForTimeout(3500);
 await page.getByRole("button", { name: group, exact: true }).click();
 await shot("1-ask");

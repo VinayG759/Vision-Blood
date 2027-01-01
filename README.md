@@ -13,9 +13,10 @@ When a hospital runs out of a blood group, someone starts phoning around. With V
 
 Open **https://vision-blood-lakeside.vercel.app** on a computer. No account and no key are needed.
 
-1. Press **Connect a phone** and open Eastside Blood Bank on your phone, or in a second window. Press **Start shift** there.
-2. Back on Lakeside, press **Find blood now**.
-3. Eastside's screen turns red. Press **Call**, and answer on Lakeside.
+1. The first page explains the project. Press **Try an emergency** to open the hospital's screen.
+2. Press **Connect a phone** and open Eastside Blood Bank on your phone, or in a second window. Press **Start shift** there.
+3. Back on Lakeside, press **Find blood now**.
+4. Eastside's screen turns red. Press **Call**, and answer on Lakeside.
 
 Press **Agents** at the top to watch the agents work: who is asked, who is reading its database, and what each one replies. **Watch again slowly** replays a finished search. It shows only what really happened.
 
