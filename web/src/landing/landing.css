@@ -25,7 +25,7 @@
 
 /* dusk */
 .landing .dusk { min-height: 940px; background: linear-gradient(#1d4f6b, #7fa7ab 62%, #f3c796); }
-.landing .town { position: absolute; inset: auto 0 0; width: 100%; height: 560px; }
+.landing .town { position: absolute; inset: auto 0 0; width: 100%; height: 560px; overflow: visible; }
 .landing .dusk .in { padding-top: 30px; }
 .landing .bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; }
 .landing .bar strong { font-size: 23px; }
