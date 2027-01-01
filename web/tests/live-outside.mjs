@@ -48,14 +48,23 @@ async function visit(home, viewport) {
       await shot("stopped");
       return result;
     }
-    result.sentTo = await page.locator(".type .detail").innerText();
+    result.sentTo = await page.locator(".type .detail").first().innerText();
+    let asked = Date.now();
     await button("Ask").click();
+    // Agent Customs looks first. A warning waits for a press. Without one, the seconds include its check.
+    await button(/^(Ask anyway|Ask something else|Try again)$/).waitFor({ timeout: 120_000 });
+    if (await button("Ask anyway").isVisible()) {
+      result.customs = await page.locator(".band .middle").innerText();
+      await shot("warned");
+      asked = Date.now();
+      await button("Ask anyway").click();
+    } else result.customs = await page.locator(".customs").innerText({ timeout: 500 }).catch(() => "");
     for (result.tries = 1; ; result.tries++) {
-      const asked = Date.now();
       await button(/^(Ask something else|Try again)$/).waitFor({ timeout: 90_000 });
       result.seconds = (Date.now() - asked) / 1000;
       if (result.tries === 2 || !(await button("Try again").isVisible())) break;
       result.firstTry = `${await title()} ${await page.locator(".sub").innerText()}`;
+      asked = Date.now();
       await button("Try again").click();
     }
     result.title = await title();
