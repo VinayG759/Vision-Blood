@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as sound from "../city/sound";
 import type { Group, PlaceId } from "../data/places";
 import type { BloodRequest, RoomNow } from "../room/room";
@@ -475,4 +475,42 @@ test("the hospital is sent what our agent wrote to the staff and to the register
   await tell(live([request("received")]));
   await painted();
   expect(sent().slice(1)).toEqual([{ type: "agent", did: "telling_register", words: "" }, { type: "agent", did: "told_register", words: "1 unit of AB−", units: 1 }]);
+});
+
+describe("shown beside the hospital on one computer", () => {
+  async function beside(...requests: BloodRequest[]) {
+    now = live(requests);
+    render(<Desk site="eastside" beside room={room as never} readStock={readStock as DeskProps["readStock"]} report={report as DeskProps["report"]} readRegister={readRegister as DeskProps["readRegister"]} say={say as (w: string) => Promise<string>} addresses={{ lakeside: "https://l.test", eastside: "https://e.test" }} visit={visit} />);
+    await painted();
+  }
+
+  test("is ready without a press, and does not claim that somebody is on shift", async () => {
+    await beside();
+    expect(title()).toBe("Ready to ring");
+    expect(screen.queryByText(/on shift/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /shift/ })).toBeNull();
+    expect(sound.wakeSound).toHaveBeenCalled();
+  });
+
+  test("asks for no microphone and loads no city", async () => {
+    await beside();
+    expect(microphone).not.toHaveBeenCalled();
+    expect(document.querySelector(".city")).toBeNull();
+  });
+
+  test("the alarm rings here, the phone rings only at the hospital", async () => {
+    await beside(request());
+    expect(sound.ring).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith("a1", "alarm_on");
+    await tell(live([request("calling")]));
+    expect(title()).toBe("Calling Lakeside…");
+    expect(sound.ring).toHaveBeenCalledTimes(1);
+  });
+
+  test("goes back to ready afterwards", async () => {
+    await beside(request("alarm_on"));
+    await tell(live([request("cancelled")]));
+    await press("Back");
+    expect(title()).toBe("Ready to ring");
+  });
 });

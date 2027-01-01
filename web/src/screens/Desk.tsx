@@ -28,8 +28,10 @@ export interface DeskProps {
   readRegister: ReadRegister;
   /** Gives words to this site's own agent and returns what it said. */
   say: Say;
-  /** The city above the band on a computer. Phones never load it. */
-  openCity: (host: HTMLElement) => Promise<City>;
+  /** Shown next to the hospital on one computer, opened by the same visitor: ready at once, and silent but for the alarm. */
+  beside?: boolean;
+  /** The city above the band on a computer. Phones never load it, and beside the hospital one city is enough. */
+  openCity?: (host: HTMLElement) => Promise<City>;
   addresses: SitesProps["addresses"];
   /** Goes to another site. */
   visit: (link: string) => void;
@@ -52,9 +54,9 @@ function hearing(was: Heard, heard: Hearing): Heard {
 
 const NOTHING: Heard = { now: { link: "connecting", requests: [], present: [] }, news: [] };
 
-export function Desk({ site, room, readStock, report, readRegister, say, openCity, addresses, visit }: DeskProps) {
+export function Desk({ site, beside = false, room, readStock, report, readRegister, say, openCity, addresses, visit }: DeskProps) {
   const [{ now, news }, hear] = useReducer(hearing, NOTHING);
-  const [onShift, setOnShift] = useState(false);
+  const [onShift, setOnShift] = useState(beside);
   const lines = useRef(new Map<string, Promise<string>>());
   const receipts = useRef(new Map<string, Promise<Count>>());
 
@@ -63,11 +65,12 @@ export function Desk({ site, room, readStock, report, readRegister, say, openCit
   useVoiceReady(onShift);
 
   // On shift, leaving would silence the alarm. Without a hospital's link there is no alarm to silence.
-  const free = !onShift || !room || now.link === "ended";
+  const free = !beside && (!onShift || !room || now.link === "ended");
   const host = useRef<HTMLDivElement>(null);
   const city = useRef<City | null>(null);
   const [cityReady, setCityReady] = useState(false);
   useEffect(() => {
+    if (!openCity) return;
     let gone = false;
     void openCity(host.current!).then((c) => {
       if (gone) return c.destroy();
@@ -86,12 +89,12 @@ export function Desk({ site, room, readStock, report, readRegister, say, openCit
   const ended = mine.find((r) => news.includes(r.id));
   const alarm = onShift && !call && waiting.length > 0;
 
-  const voice = useCall(onShift ? room : null, call, "desk");
+  const voice = useCall(onShift ? room : null, call, "desk", beside);
   const talking = voice?.now.voice === "live"; // the voice goes from page to page, so it survives a lost switchboard
 
   useRinging(alarm, alarmSounds, 1500);
   useEffect(() => { if (alarm) return () => { navigator.vibrate?.(0); }; }, [alarm]);
-  useRinging(onShift && call?.state === "calling", otherEndRings, 3000);
+  useRinging(onShift && !beside && call?.state === "calling", otherEndRings, 3000);
   useTellOnceSeen(alarm && now.link === "live" ? waiting.filter((r) => r.state === "sent") : [], room);
 
   /** The hospital's Agents view shows what our agent wrote, word for word. */
@@ -160,15 +163,17 @@ export function Desk({ site, room, readStock, report, readRegister, say, openCit
       middle={<ul className="calls">{waiting.map((r) => <Waiting key={r.id} request={r} readStock={readStock} onCall={send(r, "call")} onStop={send(r, "stop_alarm")} />)}</ul>} />;
     if (waiting[0]) return <Alarm key={waiting[0].id} request={waiting[0]} readStock={readStock} say={say} lines={lines.current} onLine={(words) => { if (words) passOn(waiting[0]!, "told_staff", words); }} onCall={send(waiting[0], "call")} onStop={send(waiting[0], "stop_alarm")} />;
     if (delivery) return <Delivery request={delivery} readStock={readStock} onTaken={send(delivery, "received")} />;
-    if (ended) return <Ended key={ended.id} request={ended} all={now.requests} readStock={readStock} onRead={() => hear({ read: ended.id })}
+    if (ended) return <Ended key={ended.id} request={ended} all={now.requests} readStock={readStock} back={beside ? "Back" : "Back to shift"} onRead={() => hear({ read: ended.id })}
       told={bank && <Told request={ended} report={() => tellRegister(ended)} receipts={receipts.current} />} />;
-    return <Panel title={<Words>You are on shift</Words>} sub="This page rings if a hospital needs blood." middle={register || <StockList readStock={readStock} />}
+    const stock = register || <StockList readStock={readStock} />;
+    if (beside) return <Panel title={<Words>Ready to ring</Words>} sub="You opened this screen, so its alarm is on. Find blood at the hospital, and answer it here." middle={stock} />;
+    return <Panel title={<Words>You are on shift</Words>} sub="This page rings if a hospital needs blood." middle={stock}
       actions={<button className="quiet" onClick={() => setOnShift(false)}>End shift</button>} />;
   }
 
   return (
     <div className="page desk">
-      <div className="city" ref={host} />
+      {openCity && <div className="city" ref={host} />}
       <header><SiteName here={site} addresses={addresses} room={room} free={free} /></header>
       {view()}
     </div>
@@ -312,9 +317,9 @@ function Delivery({ request: r, readStock, onTaken }: { request: BloodRequest; r
     middle={<div className="road" aria-hidden="true"><span><Droplet size={26} />{PLACES[r.for_place].short}</span><i /><Bike className="travel" size={42} strokeWidth={1.9} /><span><Hospital size={26} />{short}</span></div>} />;
 }
 
-function Ended({ request: r, all, readStock, told, onRead }: { request: BloodRequest; all: BloodRequest[]; readStock: ReadStock; told: ReactNode; onRead: () => void }) {
+function Ended({ request: r, all, readStock, told, back: words, onRead }: { request: BloodRequest; all: BloodRequest[]; readStock: ReadStock; told: ReactNode; back: string; onRead: () => void }) {
   const { short } = PLACES[r.from];
-  const back = <button className="main" onClick={onRead}>Back to shift</button>;
+  const back = <button className="main" onClick={onRead}>{words}</button>;
   if (r.state === "received") return <Panel tone="good" pict={<Check className="pict draw" size={172} strokeWidth={1.5} aria-hidden="true" />} title={<Words>{`${short} received it`}</Words>} sub={<Left request={r} readStock={readStock} />} middle={told} actions={back} />;
   const next = all.slice(all.findIndex((o) => o.id === r.id) + 1).find((o) => o.from === r.from && o.group === r.group);
   return <Panel pict={<Pict of={CircleCheck} />} title={<Words>You can stand down</Words>} actions={back}

@@ -12,11 +12,12 @@ import { addresses, site, switchboard } from "./site";
 
 let room: Room | null = null;
 
-/** `?room=…&visit=…` is this visitor's private room. `?desk` opens a hospital as the staff who get the alarm. */
+/** `?room=…&visit=…` is this visitor's private room. `?desk` opens a hospital as the staff who get the alarm.
+ *  `?beside` is a staff screen shown next to the hospital's, on the same computer. */
 function enter() {
   const link = new URLSearchParams(location.search), code = link.get("room");
   if (code && code !== room?.code) room = Room.join(switchboard, code, link.get("visit") ?? "", site);
-  return { joined: room, staff: link.has("desk") || PLACES[site].kind !== "hospital" };
+  return { joined: room, staff: link.has("desk") || PLACES[site].kind !== "hospital", beside: link.has("beside") };
 }
 
 /** This visitor's room if it still exists, otherwise a new one, kept in the address so a reload comes back to it. */
@@ -64,10 +65,10 @@ const visit = (link: string) => location.assign(link);
 const ownSite = () => newEngine();
 
 export function App({ first }: { first?: Need }) {
-  const [{ joined, staff }] = useState(enter);
+  const [{ joined, staff, beside }] = useState(enter);
   const [finder] = useState(() => new Finder(engine, site, addresses));
   useEffect(() => () => finder.cancel(), [finder]);
   return staff
-    ? <Desk site={site} room={joined} readStock={readStock} report={(group) => reportCount(group, say)} readRegister={readRegister} say={say} openCity={openCity} addresses={addresses} visit={visit} />
+    ? <Desk site={site} beside={beside} room={joined} readStock={readStock} report={(group) => reportCount(group, say)} readRegister={readRegister} say={say} openCity={beside ? undefined : openCity} addresses={addresses} visit={visit} />
     : <Hospital home={site} first={first} finder={finder} openCity={openCity} say={say} addresses={addresses} openRoom={openRoom} joined={joined} newEngine={ownSite} visit={visit} />;
 }

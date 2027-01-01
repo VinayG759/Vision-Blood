@@ -1,4 +1,4 @@
-import { ArrowLeft, Globe, KeyRound, Minus, Phone, Plus, ReceiptText, RotateCcw, Smartphone, X } from "lucide-react";
+import { ArrowLeft, Columns2, Globe, KeyRound, Minus, Phone, Plus, ReceiptText, RotateCcw, Smartphone, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Finder } from "../agents/finder";
 import { Recorder, type Entry } from "../agents/log";
@@ -11,6 +11,7 @@ import { GROUPS, km, PLACES, type Group, type PlaceId } from "../data/places";
 import { CLOSED, openRequest, toldFor, useAlarm, type Alarm, type RoomLine } from "../room/alarm";
 import type { Step } from "../room/room";
 import { Agents, ViewSwitch, type View } from "./Agents";
+import { Beside, useWide } from "./Beside";
 import { Connect, type ConnectProps } from "./Connect";
 import { Codes } from "./Codes";
 import { HospitalCall } from "./HospitalCall";
@@ -85,6 +86,8 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
   const [receipt, setReceipt] = useState<"this" | "last" | null>(null);
   const receivedAt = useRef(0);
   const [room, setRoom] = useState<RoomLine | null>();
+  const [opened, setOpened] = useState(false);
+  const wide = useWide();
   const host = useRef<HTMLDivElement>(null);
   const city = useRef<City | null>(null);
   const [cityReady, setCityReady] = useState(false);
@@ -189,6 +192,8 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
 
   const others = (Object.keys(PLACES) as PlaceId[]).filter((id) => id !== home && id !== "register").sort((a, b) => km(home, a) - km(home, b));
   const sites = Object.entries(addresses) as [PlaceId, string][];
+  const nearestBank = others.find((id) => PLACES[id].kind === "bank" && id in addresses);
+  const beside = opened && wide && story;
 
   function find(wanted: Need, restarted = false) {
     wakeSound();
@@ -266,7 +271,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
   const seeReceipt = <button className="link" onClick={() => setReceipt("this")}>See the receipt</button>;
 
   return (<>
-    <div className="page" inert={receipt !== null}>
+    <div className="sides" inert={receipt !== null}><div className="page">
       <div className="stage">
         <div className="city" ref={host} />
         {covered && view === "agents" && <Agents home={home} group={group} units={units} moves={moves} over={stage.name !== "asking"} addresses={addresses} onAgent={(who) => { setLogOf(who); setView("log"); }} />}
@@ -276,7 +281,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
         <SiteName here={home} addresses={addresses} room={story} free={free} />
         {watchable && <ViewSwitch view={view} onView={(to) => { setLogOf(null); setView(to); }} />}
         {stage.name === "ask" && <nav className="tools" aria-label="Settings">
-          {room && <button className="chip" aria-label="Connect a phone" onClick={() => setStage({ name: "phones", room })}><Smartphone size={19} aria-hidden="true" /><span>Connect a phone</span></button>}
+          {room !== null && <button className="chip" aria-label="Connect a phone" disabled={!room} onClick={() => { setOpened(false); setStage({ name: "phones", room: room! }); }}><Smartphone size={19} aria-hidden="true" /><span>Connect a phone</span></button>}
           <button className="chip" aria-label="Connect your own site" onClick={() => setStage({ name: "connect" })}><Globe size={19} aria-hidden="true" /><span>Connect your site</span></button>
           <button className="chip" aria-label="Your own AI key" onClick={() => setStage({ name: "keys" })}><KeyRound size={19} aria-hidden="true" /><span>AI key</span></button>
           {lastStory && <button className="chip" aria-label="Last receipt" onClick={() => setReceipt("last")}><ReceiptText size={19} aria-hidden="true" /><span>Last receipt</span></button>}
@@ -308,6 +313,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
           </>}
           actions={<>
             <button className="main" onClick={() => find(form)}>Find blood now</button>
+            {wide && !beside && nearestBank && room !== null && <button className="quiet" disabled={!room} onClick={() => setOpened(true)}><Columns2 size={21} aria-hidden="true" />Show the blood bank beside</button>}
             <TypeIt say={say} label="Or type it" example="We need 2 units of AB negative" />
           </>} />
       ) : stage.name === "asking" ? (
@@ -324,7 +330,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
       ) : stage.name === "keys" ? (
         <Keys reason={stage.reason} onDone={startOver} />
       ) : stage.name === "near" && request && inCall ? (
-        <HospitalCall key={request.id} request={request} room={room!} have={stage.units} foundAfter={foundAfter} onDone={startOver} onReceipt={() => setReceipt("this")}
+        <HospitalCall key={request.id} request={request} room={room!} silent={Boolean(beside)} have={stage.units} foundAfter={foundAfter} onDone={startOver} onReceipt={() => setReceipt("this")}
           register={register} registerLink={addresses.register && linkTo(addresses.register, story)} onVoice={(voice) => city.current?.voice(request.to, voice)} />
       ) : stage.name === "near" ? (
         <Band tone="good" key={stage.place} title={<Words>{`${PLACES[stage.place].short} ${searched ? "is the nearest" : "has it"}${stage.unheard ? " that answered in time" : ""}`}</Words>} line={`${stage.units === undefined ? `You asked for ${wanted}` : `${count(stage.units)} of ${minus(group)}`}, ${km(home, stage.place)} km away`}
@@ -338,6 +344,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
           actions={<><button className="main" onClick={again}><RotateCcw size={21} aria-hidden="true" />Try again</button><button className="quiet" onClick={startOver}>Change the request</button></>} below={phones} />
       )}
     </div>
+    {beside && nearestBank && <Beside nearest={nearestBank} told={place && toldFor(place)} addresses={addresses} room={beside} onClose={() => setOpened(false)} />}</div>
     {receipt && <Receipt receipt={makeReceipt(receipt === "this" ? recorded() : lastStory!)} onClose={() => setReceipt(null)} />}
   </>);
 }

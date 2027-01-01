@@ -3,12 +3,15 @@ import { PLACES, type PlaceId } from "../data/places";
 import type { RoomLine } from "../room/alarm";
 import "./codes.css";
 
+/** A place's staff screen, in this visitor's own room. */
+export const deskLink = (address: string, room: Pick<RoomLine, "code" | "visit">) => `${new URL("/", address)}?desk&room=${room.code}&visit=${room.visit}`;
+
 /** Opens another place's staff screen in this visitor's own room: scanned with a phone, or pressed for a second window. */
 export function Codes({ sites, room }: { sites: [PlaceId, string][]; room: RoomLine }) {
   return (
     <ul className="codes">
       {sites.map(([id, address]) => {
-        const link = `${new URL("/", address)}?desk&room=${room.code}&visit=${room.visit}`;
+        const link = deskLink(address, room);
         return (
           <li key={id}>
             <a href={link} target="_blank" rel="noopener" aria-label={`Open ${PLACES[id].name}`}>

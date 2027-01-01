@@ -1,0 +1,14 @@
+/* The blood bank beside the hospital, as narrow as a phone: the same screen its staff would hold. */
+.sides:has(> .beside) { display: flex; background: var(--ink); }
+.sides:has(> .beside) > .page { flex: 1; min-width: 0; }
+.beside { position: sticky; top: 0; flex: none; width: clamp(400px, 34vw, 560px); height: 100dvh; margin-left: 6px; display: flex; flex-direction: column; color: #fff; }
+.beside-bar { min-height: 52px; padding: 4px 8px 4px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 16px; line-height: 1.25; }
+.beside-bar button { min-height: 44px; padding: 0 12px; display: flex; align-items: center; gap: 6px; border: 0; border-radius: 6px; background: #ffffff1f; color: #fff; font-weight: 700; }
+.beside iframe { flex: 1; width: 100%; border: 0; background: var(--ice); }
+.sides:has(> .beside) .panel .actions { flex-grow: 1; }
+.sides:has(> .beside) .panel:has(.timeline) .actions { flex: 1 1 100%; flex-direction: row; }
+.sides:has(> .beside) .panel:has(.timeline) .actions > * { flex: 1; }
+/* The green result leaves the city at least 45% of the height here too. */
+.sides:has(> .beside) .sub:has(> .call) { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.sides:has(> .beside) .sub > .call { flex: none; margin: 0; }
+.sides:has(> .beside) .cards li { min-height: 118px; }
