@@ -5,6 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { buildAgentFiles, SITES } from "../scripts/agent-files.mjs";
+import { CUSTOMS } from "../src/agents/customs.ts";
 import { PLACES } from "../src/data/places.ts";
 
 const run = promisify(execFile);
@@ -52,7 +53,7 @@ describe.each(SITES)("%s", (site) => {
 
   test("has two agents, each with its own job", async () => {
     const agents = (await network(site)).tools.filter((a) => a.instructions);
-    expect(agents.map((a) => a.name)).toEqual(HOSPITALS.includes(site) ? ["blood_finder", "storage_agent", "outside_reader"] : [`${site}_desk`, "alert_agent"]);
+    expect(agents.map((a) => a.name)).toEqual(HOSPITALS.includes(site) ? ["blood_finder", "storage_agent", "outside_reader", "site_checker"] : [`${site}_desk`, "alert_agent"]);
     expect(agents[0].tools).toContain(agents[1].name);
   });
 
@@ -107,13 +108,14 @@ describe.each(SITES)("%s", (site) => {
   });
 });
 
-test.each(HOSPITALS)("%s asks exactly the other four, and may contact no one else", async (site) => {
+test.each(HOSPITALS)("%s asks exactly the other four, and only its site checker may also ask Agent Customs", async (site) => {
   const others = SITES.filter((s) => s !== site).map((s) => `http://localhost:${8101 + SITES.indexOf(s)}`);
   const { tools } = await network(site);
   const partners = tools.flatMap((a) => a.tools ?? []).filter((t) => t.startsWith("http"));
-  expect(partners).toEqual(SITES.filter((s) => s !== site).map((s, i) => `${others[i]}/${s}_blood`));
+  expect(partners).toEqual([...SITES.filter((s) => s !== site).map((s, i) => `${others[i]}/${s}_blood`), CUSTOMS]);
+  expect(tools.filter((a) => a.tools?.includes(CUSTOMS)).map((a) => a.name)).toEqual(["site_checker"]);
   const manifest = await read(site, "agent-manifest.json");
-  expect(manifest.allowed_peers).toEqual(others);
+  expect(manifest.allowed_peers).toEqual([...others, new URL(CUSTOMS).origin]);
   expect(manifest.peer_policy.mode).toBe("closed");
 });
 
