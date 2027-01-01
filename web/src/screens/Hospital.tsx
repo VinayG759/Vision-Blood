@@ -314,7 +314,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
       ) : stage.name === "asking" ? (
         <Band tone="plain" title={<><Words>{`Asking everyone for ${count(units)} of`}</Words><Flaps group={group} /></>} sub="One agent checks your storage while the other asks every place." middle={cards} />
       ) : stage.name === "here" ? (
-        <Band tone="good" title={<Words>You have it here</Words>} line={`${count(stage.units)} of ${minus(group)} in your own storage`} sub="Nobody else was alarmed." middle={cards}
+        <Band tone="good" title={<Words>You have it here</Words>} line={`${count(stage.units)} of ${minus(group)} in your own storage`} sub={`Nobody ${unanswered.length ? "further" : "else"} was alarmed.`} middle={cards}
           actions={<><button className="main" onClick={startOver}><RotateCcw size={21} aria-hidden="true" />Start again</button><button className="quiet" onClick={() => setReceipt("this")}><ReceiptText size={21} aria-hidden="true" />See the receipt</button></>} />
       ) : stage.name === "phones" ? (
         <Band tone="plain" title={<Words>Open the other side</Words>} sub="Start the shift there. Then find blood here, and that screen rings."

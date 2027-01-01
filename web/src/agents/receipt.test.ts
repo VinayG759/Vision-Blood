@@ -170,3 +170,18 @@ test("the saved text has every line, says the places are made up, and holds noth
   expect(text).toMatch(/16 s\s+Person\s+Lakeside answered the call/);
   expect(text).not.toMatch(/sk-123|abcd1234|v1|Asha|patient|r1|https?:/i);
 });
+
+describe("after a place that was told did not call", () => {
+  const silent = request("r1", "eastside", "moved_on", 4_000, { alarm_on: 400, moved_on: 46_000 });
+  const gaveUp = { who: "finder", did: "chose", ok: false, words: "…", at: 50_010 } as const;
+  const story: Story = { ...normal, register: undefined, requests: [silent], moves: [...normal.moves.filter((m) => !m.did.startsWith("told")), gaveUp] };
+  test("its own storage turned out to have it: never says that nobody was alarmed", () => {
+    const here: Story = { ...story, ending: "here", answers: { ...normal.answers, lakeside: answer("lakeside", "has", 4) } };
+    expect(told(here).at(-1)).toBe("50010 code: Lakeside has enough itself, so nobody further was alarmed");
+    expect(told(here).join()).not.toMatch(/nobody else/);
+  });
+  test("nobody else had it: never says that nobody had it", () => {
+    expect(makeReceipt({ ...story, ending: "none" }).result).toBe("Nobody else confirmed enough. No blood was received.");
+    expect(told({ ...story, ending: "none" }).at(-1)).toBe("50010 code: No other place confirmed enough, so the page showed who to call");
+  });
+});

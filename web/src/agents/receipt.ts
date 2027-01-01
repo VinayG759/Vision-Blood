@@ -57,7 +57,7 @@ function told({ requests, home, before }: Story): BloodRequest[] {
 }
 
 /** The question, and what every place answered. */
-function search({ home, pressed, restarted, moves, answers, ending }: Story): Line[] {
+function search({ home, pressed, restarted, moves, answers }: Story): Line[] {
   if (pressed === undefined) return [{ by: "unknown", words: "Who was asked and what they answered, because the page was reloaded" }];
   const lines: Line[] = [restarted
     ? { by: "code", after: 0, words: "The search started again after the page was reloaded. What came before is not on this receipt" }
@@ -72,8 +72,6 @@ function search({ home, pressed, restarted, moves, answers, ending }: Story): Li
     lines.push({ by: "agent", after: m.at, words });
   }
   for (const who of places) if (!moves.some((m) => m.who === who && (m.did === "replied" || m.did === "silent"))) lines.push({ by: "unknown", words: `An answer from ${who === "register" ? "the register" : short(who)}` });
-  const end = moves.find((m) => m.did === "chose" && !m.ok);
-  if (ending === "here") lines.push({ by: "code", after: end?.at, words: `${short(home)} has enough itself, so nobody else was alarmed` });
   return lines;
 }
 
@@ -118,7 +116,7 @@ function result({ home, ending, answers }: Story, last?: BloodRequest): string {
   if (ending === "cancelled") return `Cancelled by ${short(home)}. ${nothing}`;
   if (ending === "not_needed") return `Closed by ${called(last!.to)} as no longer needed. ${nothing}`;
   if (ending === "failed") return `The other agents did not answer. ${nothing}`;
-  return `Nobody ${allSaidNo(home, answers) ? "had" : "confirmed"} enough. ${nothing}`;
+  return `Nobody ${last ? "else " : ""}${allSaidNo(home, answers) ? "had" : "confirmed"} enough. ${nothing}`;
 }
 const allSaidNo = (home: PlaceId, answers: Story["answers"]) => (Object.keys(PLACES) as PlaceId[]).every((id) => id === home || id === "register" || answers[id]?.status === "no");
 
@@ -147,7 +145,8 @@ export function makeReceipt(story: Story): Receipt {
   if (ending === "received") caused.push(registerLine(last!, need.group, since(last!.times.received!), register));
   if (ending === "cancelled" && !last?.times.cancelled) caused.push({ by: "person", after: endedAfter, words: `${short(home)} cancelled the request` });
   const gaveUp = moves.filter((m) => m.did === "chose" && !m.ok).at(-1);
-  if (ending === "none") caused.push({ by: "code", after: gaveUp?.at, words: `No place ${allSaidNo(home, answers) ? "had" : "confirmed"} enough, so the page showed who to call` });
+  if (ending === "here") caused.push({ by: "code", after: gaveUp?.at, words: `${short(home)} has enough itself, so nobody ${last ? "further" : "else"} was alarmed` });
+  if (ending === "none") caused.push({ by: "code", after: gaveUp?.at, words: `No ${last ? "other " : ""}place ${allSaidNo(home, answers) ? "had" : "confirmed"} enough, so the page showed who to call` });
   if (ending === "failed") caused.push({ by: "code", words: "No other place’s agent answered, so the page showed who to call" });
   return {
     hospital: PLACES[home].name, asked: `${count(need.units)} of ${minus(need.group)}`, result: result(story, last),

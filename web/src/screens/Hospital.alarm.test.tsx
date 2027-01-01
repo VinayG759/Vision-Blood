@@ -478,3 +478,14 @@ test("after a reload the receipt says what it does not know", async () => {
   room.step("r9", "received");
   expect(receipt("See the receipt")[0]).toMatch(/Not recorded.*because the page was reloaded/);
 });
+
+test("blood found at home after another place was already told: the screen does not say that nobody was alarmed", async () => {
+  await eastside();
+  room.step("r1", "alarm_on");
+  act(() => { vi.advanceTimersByTime(45_100); });
+  room.step("r1", "moved_on");
+  tell({ type: "decided", decision: { state: "here", units: 4 } });
+  expect(screen.getByRole("heading", { name: "You have it here" })).toBeTruthy();
+  expect(screen.queryByText("Nobody else was alarmed.")).toBeNull();
+  expect(screen.getByText("Nobody further was alarmed.")).toBeTruthy();
+});
