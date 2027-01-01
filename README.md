@@ -42,7 +42,7 @@ Every place, name, phone number and stock count is made up. This is a demonstrat
 4. **People agree by voice.** The nearest place's screen rings, its agent writes one line for the staff, and they call. The hospital answers in the browser. If nobody calls in 45 seconds and another place has the blood, that one is told next.
 5. **The register is told.** After a delivery the blood bank's agent reports its new count to the register, and shows the receipt. The number is read from the bank's own database, so neither the AI nor a typed message can change it. The register's page shows each count and when it was reported.
 
-**Connect your own site** asks any website that follows the [open agentic web](https://github.com/cognizant-ai-labs/agentic-web) specification. It checks the site's files, sends the one question you see, and shows the reply word for word. An outside site is marked "not verified" and is never used in an emergency.
+**Connect your own site** asks any website that follows the [open agentic web](https://github.com/cognizant-ai-labs/agentic-web) specification. It checks the site's files, has another team's agent, [Agent Customs](https://montbaga.github.io/agent-customs/), inspect the site, sends the one question you see, and shows the reply word for word. An outside site is marked "not verified" and is never used in an emergency.
 
 ## The parts
 
@@ -54,7 +54,7 @@ Every place, name, phone number and stock count is made up. This is a demonstrat
 
 | Site | Agents |
 |---|---|
-| Lakeside Hospital, Northgate Hospital | `blood_finder`, `storage_agent`, `outside_reader` |
+| Lakeside Hospital, Northgate Hospital | `blood_finder`, `storage_agent`, `outside_reader`, `site_checker` |
 | Eastside Blood Bank, Riverside Blood Bank, National Blood Register | a stock desk and `alert_agent` |
 
 ## What is sent where

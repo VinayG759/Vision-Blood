@@ -20,6 +20,8 @@ function answer({ messages, tools = [] }) {
     return { calls: names.filter((n) => n.endsWith("_blood")).map((n) => [n, { request: said.slice(6) }]) };
   }
   if (said.startsWith("OUTSIDE: ")) return results.length ? { content: "Asked." } : { calls: [["outside_reader", { request: said.slice(9) }]] };
+  if (said.startsWith("CHECK: ")) return results.length ? { content: "Checked." } : { calls: [["site_checker", { request: said.slice(7) }]] };
+  if (names.includes("agent_customs_agent_customs")) return results.length ? { content: "Done." } : { calls: [["agent_customs_agent_customs", { request: said }]] };
   if (names.includes("outside_site")) {
     if (!results.length) return { calls: [["outside_site", { request: said }]] };
     if (results.length > 1) return { content: "Done." };
