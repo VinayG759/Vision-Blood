@@ -14,9 +14,11 @@ When a hospital runs out of a blood group, someone starts phoning around. With V
 Open **https://vision-blood-lakeside.vercel.app** on a computer. No account and no key are needed.
 
 1. The first page explains the project. Press **Try an emergency** to open the hospital's screen.
-2. Press **Connect a phone** and open Eastside Blood Bank on your phone, or in a second window. Press **Start shift** there.
+2. Press **Show the blood bank beside**. Eastside's own site opens next to the hospital, and you play both sides.
 3. Back on Lakeside, press **Find blood now**.
 4. Eastside's screen turns red. Press **Call**, and answer on Lakeside.
+
+With both sides on one computer the call plays no sound. To talk for real, press **Connect a phone** instead, open Eastside on your phone and press **Start shift** there.
 
 Press **Agents** at the top to watch the agents work: who is asked, who is reading its database, and what each one replies. **Watch again slowly** replays a finished search. It shows only what really happened.
 
@@ -78,7 +80,7 @@ npm install
 npm run dev:all -- --fake
 ```
 
-Open http://localhost:8101, press **Connect a phone**, and open Eastside in a second window. `--fake` replaces the AI with a script, so it is free. For real agents, copy `switchboard/.env.example` to `switchboard/.env`, fill in the key, and leave out `--fake`.
+Open http://localhost:8101, press **Try an emergency**, then **Show the blood bank beside**. `--fake` replaces the AI with a script, so it is free. For real agents, copy `switchboard/.env.example` to `switchboard/.env`, fill in the key, and leave out `--fake`.
 
 ## Tests
 
