@@ -1,4 +1,4 @@
-import { BellRing, Bike, Bot, Check, CircleCheck, CircleHelp, Hourglass, Landmark, MicOff, Package, Phone, PhoneCall, PhoneMissed, PhoneOff, Pointer, WifiOff, type LucideIcon } from "lucide-react";
+import { BellRing, Bike, Bot, Check, CircleCheck, CircleHelp, Hourglass, Landmark, MicOff, Package, Phone, PhoneCall, PhoneMissed, PhoneOff, Pointer, ReceiptText, WifiOff, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { wakeSound } from "../city/sound";
 import type { CallVoice } from "../city/city";
@@ -25,6 +25,8 @@ export interface HospitalCallProps {
   onVoice?: (voice: CallVoice | null) => void;
   /** Each new step, so the city can follow. */
   onStep?: (step: Step) => void;
+  /** See the receipt was pressed. */
+  onReceipt?: () => void;
   /** New request was pressed. */
   onDone: () => void;
 }
@@ -32,7 +34,7 @@ export interface HospitalCallProps {
 const clock = (at: number) => new Date(at).toLocaleTimeString("en-GB");
 
 /** The hospital's side from the ringing until the blood is here. Before that it shows nothing. */
-export function HospitalCall({ request, room, have, foundAfter, register, registerLink, onVoice, onStep, onDone }: HospitalCallProps) {
+export function HospitalCall({ request, room, have, foundAfter, register, registerLink, onVoice, onStep, onReceipt, onDone }: HospitalCallProps) {
   const [now, setNow] = useState<RoomNow>({ link: "live", requests: [request], present: [] });
   useEffect(() => room.on(setNow), [room]);
   const r = now.requests.find((one) => one.id === request.id) ?? request;
@@ -59,6 +61,7 @@ export function HospitalCall({ request, room, have, foundAfter, register, regist
   const gotIt = <button className="main" disabled={lost} onClick={send("received")}><Check aria-hidden="true" />We received it</button>;
   const offer = have === undefined ? `You asked for ${what}` : `${r.to === "register" ? "Hilltop has" : "They have"} ${count(have)} of ${minus(r.group)}`;
   const never = <button className="quiet" onClick={() => setStopping(true)}>It is not coming</button>;
+  const receipt = onReceipt && <button className="quiet" onClick={onReceipt}><ReceiptText aria-hidden="true" />See the receipt</button>;
   const waiting = lost && <p role="status">Connection lost. Trying again by itself.</p>;
 
   if (lost && (r.state === "calling" || r.state === "confirmed" || (r.state === "talking" && voice?.now.voice !== "live")))
@@ -105,12 +108,12 @@ export function HospitalCall({ request, room, have, foundAfter, register, regist
       const moments = timeline(now.requests, r.id, foundAfter, register?.state === "told" ? register.after : undefined), rang = moments.find((m) => m.step === "alarm_on");
       return <Panel key="got" tone="good" title={<Words>Blood received</Words>} line={foundAfter !== undefined && rang && `The alarm rang ${lasted(rang.after)} after the press`}
         sub={`${what} from ${holder.name}, ${far} km away.`} middle={<><Timeline moments={moments} />{register?.state === "failed" && <p role="status">{`The register did not get ${holder.short}’s new count.`}</p>}</>}
-        actions={<><button className="main" onClick={onDone}>New request</button>{register?.state === "told" && registerLink && <a className="quiet" href={registerLink} target="_blank" rel="noreferrer"><Landmark aria-hidden="true" />See the register</a>}</>} />;
+        actions={<><button className="main" onClick={onDone}>New request</button>{register?.state === "told" && registerLink && <a className="quiet" href={registerLink} target="_blank" rel="noreferrer"><Landmark aria-hidden="true" />See the register</a>}{receipt}</>} />;
     }
 
     case "not_needed":
       return <Panel key="closed" pict={<Pict of={CircleCheck} />} title={<Words>{`${caller} closed the request`}</Words>} sub="They understood that you no longer need it. If that is wrong, call them."
-        actions={<><button className="main" onClick={onDone}>New request</button>{callThem("quiet")}</>} />;
+        actions={<><button className="main" onClick={onDone}>New request</button>{callThem("quiet")}{receipt}</>} />;
 
     default:
       return null; // the search, the alarm and cancelling belong to the hospital's own screen

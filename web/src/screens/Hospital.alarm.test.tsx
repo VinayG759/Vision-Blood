@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { FinderEvent } from "../agents/finder";
 import type { City } from "../city/city";
@@ -419,4 +419,73 @@ test("what the bank's agent tells its staff and the register is shown as it wrot
   act(() => room.signalled("r1", { type: "agent", did: "chose", words: "made up" })); // the other side may only say these two things
   act(() => room.signalled("someone else", { type: "agent", did: "told_staff", words: "made up" }));
   expect(screen.queryByText(/made up/)).toBeNull();
+});
+
+const receiptLines = () => within(screen.getByRole("dialog", { name: "Emergency receipt" })).getAllByRole("listitem").map((l) => l.textContent!);
+const receipt = (button: string) => { press(button); return receiptLines(); };
+const inReceipt = (words: RegExp) => receiptLines().some((l) => words.test(l));
+
+test("after a delivery the receipt tells the whole story, and the register's news still reaches it while it is open", async () => {
+  await received();
+  const lines = receipt("See the receipt");
+  expect(screen.getByText("Received from Eastside Blood Bank, 4 km away")).toBeTruthy();
+  expect(lines.some((l) => /Person.*Lakeside answered the call/.test(l))).toBe(true);
+  expect(inReceipt(/Not recorded.*register’s new count/)).toBe(true);
+  says("told_register", { words: "1 unit of AB−", units: 1 });
+  expect(inReceipt(/Agent.*told the register its new count: 1 unit of AB−/)).toBe(true);
+  press("Back");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("heading", { name: "Blood received" })).toBeTruthy();
+});
+
+test("a cancelled request can still be read afterwards, and a new search does not change it into something else", async () => {
+  await show();
+  expect(screen.queryByRole("button", { name: "Last receipt" })).toBeNull();
+  press("Find blood now");
+  has("eastside", 3);
+  await found("eastside", 3, 4);
+  room.step("r1", "alarm_on");
+  press("Cancel request");
+  press("Yes, cancel it");
+  room.step("r1", "cancelled");
+  receipt("Last receipt");
+  expect(screen.getByText("Cancelled by Lakeside. No blood was received.")).toBeTruthy();
+  expect(inReceipt(/Lakeside cancelled the request/)).toBe(true);
+  press("Back");
+  press("Connect your own site");
+  press("Back"); // looking at another page is not an emergency
+  receipt("Last receipt");
+  expect(screen.getByText("Cancelled by Lakeside. No blood was received.")).toBeTruthy();
+});
+
+test("nobody had it, and blood found at home, have a receipt too", async () => {
+  await show();
+  press("Find blood now");
+  for (const place of ["northgate", "eastside", "riverside", "hilltop"] as const) tell({ type: "replied", answer: { place, status: "no", units: 0, reply: "" } });
+  tell({ type: "decided", decision: { state: "none" } });
+  receipt("See the receipt");
+  expect(screen.getByText("Nobody had enough. No blood was received.")).toBeTruthy();
+  press("Back");
+  press("Ask again");
+  tell({ type: "decided", decision: { state: "here", units: 2 } });
+  receipt("See the receipt");
+  expect(screen.getByText("Found in Lakeside’s own storage")).toBeTruthy();
+});
+
+test("after a reload the receipt says what it does not know", async () => {
+  room.now.requests = [{ ...ringing(), state: "on_the_way", times: { sent: 1_000, on_the_way: 9_000 } }];
+  await show();
+  room.step("r9", "received");
+  expect(receipt("See the receipt")[0]).toMatch(/Not recorded.*because the page was reloaded/);
+});
+
+test("blood found at home after another place was already told: the screen does not say that nobody was alarmed", async () => {
+  await eastside();
+  room.step("r1", "alarm_on");
+  act(() => { vi.advanceTimersByTime(45_100); });
+  room.step("r1", "moved_on");
+  tell({ type: "decided", decision: { state: "here", units: 4 } });
+  expect(screen.getByRole("heading", { name: "You have it here" })).toBeTruthy();
+  expect(screen.queryByText("Nobody else was alarmed.")).toBeNull();
+  expect(screen.getByText("Nobody further was alarmed.")).toBeTruthy();
 });

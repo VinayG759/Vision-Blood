@@ -1,8 +1,9 @@
-import { ArrowLeft, Globe, KeyRound, Minus, Phone, Plus, RotateCcw, Smartphone, X } from "lucide-react";
+import { ArrowLeft, Globe, KeyRound, Minus, Phone, Plus, ReceiptText, RotateCcw, Smartphone, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Finder } from "../agents/finder";
 import { Recorder, type Entry } from "../agents/log";
 import type { Move, StampedMove, Who } from "../agents/moves";
+import { makeReceipt, type Ending, type RegisterNews, type Story } from "../agents/receipt";
 import { question, type Answer } from "../agents/reply";
 import type { City } from "../city/city";
 import { wakeSound } from "../city/sound";
@@ -16,6 +17,7 @@ import { HospitalCall } from "./HospitalCall";
 import { Log } from "./Log";
 import { Keys } from "./Keys";
 import { useVoiceReady } from "./panel";
+import { Receipt } from "./Receipt";
 import { linkTo, SiteName, useBuildings } from "./Sites";
 import { Band, count, Flaps, Mark, minus, TypeIt, Words, type Look } from "./parts";
 
@@ -77,7 +79,10 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
   const [log, setLog] = useState<Entry[]>([]);
   const [logOf, setLogOf] = useState<Who | null>(null); // whose requests the log shows, or everybody's
   const [foundAfter, setFoundAfter] = useState<number>();
-  const [register, setRegister] = useState<{ state: "telling" | "failed" } | { state: "told"; after: number }>();
+  const [register, setRegister] = useState<RegisterNews>();
+  const search = useRef<Pick<Story, "pressed" | "restarted" | "before">>(undefined); // not known after a reload
+  const [lastStory, setLastStory] = useState<Story>();
+  const [receipt, setReceipt] = useState<"this" | "last" | null>(null);
   const receivedAt = useRef(0);
   const [room, setRoom] = useState<RoomLine | null>();
   const host = useRef<HTMLDivElement>(null);
@@ -126,7 +131,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
   const elsewhere = Object.values(answers).some((a) => a.status === "has" && a.place !== place && a.place !== home && !unanswered.includes(a.place));
   const alarm = useAlarm(room, home, place, group, units, elsewhere, (silent) => {
     if (cancelling === "yes") return;
-    if (!searched) return find(need); // who else has it was lost with the reload
+    if (!searched) return find(need, true); // who else has it was lost with the reload
     setUnanswered((all) => [...all, silent]);
     if (finder.next(silent)?.state === "waiting") setStage({ name: "asking" });
   });
@@ -135,7 +140,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
   const inCall = request && IN_CALL.includes(request.state);
   const watchable = !cancelling && !["phones", "connect", "keys"].includes(stage.name);
   const covered = watchable && view !== "city";
-  useEffect(() => { if (cityReady) city.current!.rest(covered); }, [cityReady, covered]);
+  useEffect(() => { if (cityReady) city.current!.rest(covered || receipt !== null); }, [cityReady, covered, receipt]);
   useEffect(() => room?.onWire((message) => recorder.current?.wire(message)), [room]);
 
   // The place that was told sends on what its own agent wrote. Nothing else is taken from it.
@@ -149,7 +154,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
       const tell = (news: Parameters<City["report"]>[2]) => city.current?.report(request.for_place, minus(request.group), news);
       if (what === "telling_register") { setRegister({ state: "telling" }); tell("telling"); }
       if (what === "register_failed") { setRegister({ state: "failed" }); tell("failed"); }
-      if (what === "told_register") { setRegister({ state: "told", after: Date.now() - receivedAt.current }); tell({ units: Number(now), had }); }
+      if (what === "told_register") { setRegister({ state: "told", after: Date.now() - receivedAt.current, units: Number(now) }); tell({ units: Number(now), had }); }
     });
   }, [room, request?.id, had]);
   useVoiceReady(step === "alarm_on");
@@ -186,7 +191,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
   const others = (Object.keys(PLACES) as PlaceId[]).filter((id) => id !== home && id !== "register").sort((a, b) => km(home, a) - km(home, b));
   const sites = Object.entries(addresses) as [PlaceId, string][];
 
-  function find(wanted: Need) {
+  function find(wanted: Need, restarted = false) {
     wakeSound();
     setNeed(wanted);
     if (room === null) reachRoom();
@@ -194,6 +199,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
     setAsked([]);
     setUnanswered([]);
     pressedAt.current = Date.now();
+    search.current = { pressed: pressedAt.current, restarted, before: room?.now.requests.map((r) => r.id) ?? [] };
     setMoves([]);
     const mine = (recorder.current = new Recorder(home, addresses, pressedAt.current, (all) => { if (recorder.current === mine) setLog(all); }));
     setLog([]);
@@ -233,7 +239,16 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
     }, did, (e) => mine.hear(e));
   }
 
+  /** What is known of this emergency now. */
+  const recorded = (): Story => {
+    const ending: Ending = stage.name === "here" || stage.name === "none" || stage.name === "failed" ? stage.name : step === "received" || step === "not_needed" ? step : "cancelled";
+    const { pressed, restarted, before = [] } = search.current ?? {};
+    return { home, need, pressed, restarted, before, foundAfter, endedAfter: pressed && Date.now() - pressed, moves, answers, requests: room?.now.requests ?? [], register, ending };
+  };
+
   function startOver() {
+    if (!["ask", "phones", "connect", "keys"].includes(stage.name)) setLastStory(recorded());
+    search.current = undefined;
     finder.cancel();
     setCancelling(null);
     setStage({ name: "ask" });
@@ -249,8 +264,10 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
   const cards = <Cards places={[home, ...others]} home={home} answers={answers} asked={asked} best={stage.name === "near" ? stage.place : undefined} over={stage.name === "here"} />;
   const phones = <Phones places={[...others, "register"]} home={home} answers={answers} asked={asked} />;
 
-  return (
-    <div className="page">
+  const seeReceipt = <button className="link" onClick={() => setReceipt("this")}>See the receipt</button>;
+
+  return (<>
+    <div className="page" inert={receipt !== null}>
       <div className="stage">
         <div className="city" ref={host} />
         {covered && view === "agents" && <Agents home={home} group={group} units={units} moves={moves} over={stage.name !== "asking"} addresses={addresses} onAgent={(who) => { setLogOf(who); setView("log"); }} />}
@@ -263,6 +280,7 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
           {room && <button className="chip" aria-label="Connect a phone" onClick={() => setStage({ name: "phones", room })}><Smartphone size={19} aria-hidden="true" /><span>Connect a phone</span></button>}
           <button className="chip" aria-label="Connect your own site" onClick={() => setStage({ name: "connect" })}><Globe size={19} aria-hidden="true" /><span>Connect your site</span></button>
           <button className="chip" aria-label="Your own AI key" onClick={() => setStage({ name: "keys" })}><KeyRound size={19} aria-hidden="true" /><span>AI key</span></button>
+          {lastStory && <button className="chip" aria-label="Last receipt" onClick={() => setReceipt("last")}><ReceiptText size={19} aria-hidden="true" /><span>Last receipt</span></button>}
         </nav>}
         {(stage.name === "asking" || stage.name === "near") && !cancelling && !inCall && <button className="chip" onClick={() => setCancelling("ask")}><X size={19} aria-hidden="true" />Cancel request</button>}
       </header>
@@ -296,8 +314,8 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
       ) : stage.name === "asking" ? (
         <Band tone="plain" title={<><Words>{`Asking everyone for ${count(units)} of`}</Words><Flaps group={group} /></>} sub="One agent checks your storage while the other asks every place." middle={cards} />
       ) : stage.name === "here" ? (
-        <Band tone="good" title={<Words>You have it here</Words>} line={`${count(stage.units)} of ${minus(group)} in your own storage`} sub="Nobody else was alarmed." middle={cards}
-          actions={<button className="main" onClick={startOver}><RotateCcw size={21} aria-hidden="true" />Start again</button>} />
+        <Band tone="good" title={<Words>You have it here</Words>} line={`${count(stage.units)} of ${minus(group)} in your own storage`} sub={`Nobody ${unanswered.length ? "further" : "else"} was alarmed.`} middle={cards}
+          actions={<><button className="main" onClick={startOver}><RotateCcw size={21} aria-hidden="true" />Start again</button><button className="quiet" onClick={() => setReceipt("this")}><ReceiptText size={21} aria-hidden="true" />See the receipt</button></>} />
       ) : stage.name === "phones" ? (
         <Band tone="plain" title={<Words>Open the other side</Words>} sub="Start the shift there. Then find blood here, and that screen rings."
           middle={<Codes sites={sites.filter(([id]) => id in PLACES && id !== home)} room={stage.room} />}
@@ -307,21 +325,22 @@ export function Hospital({ home, finder, openCity, say, addresses, openRoom, joi
       ) : stage.name === "keys" ? (
         <Keys reason={stage.reason} onDone={startOver} />
       ) : stage.name === "near" && request && inCall ? (
-        <HospitalCall key={request.id} request={request} room={room!} have={stage.units} foundAfter={foundAfter} onDone={startOver}
+        <HospitalCall key={request.id} request={request} room={room!} have={stage.units} foundAfter={foundAfter} onDone={startOver} onReceipt={() => setReceipt("this")}
           register={register} registerLink={addresses.register && linkTo(addresses.register, story)} onVoice={(voice) => city.current?.voice(request.to, voice)} />
       ) : stage.name === "near" ? (
         <Band tone="good" key={stage.place} title={<Words>{`${PLACES[stage.place].short} ${searched ? "is the nearest" : "has it"}${stage.unheard ? " that answered in time" : ""}`}</Words>} line={`${stage.units === undefined ? `You asked for ${wanted}` : `${count(stage.units)} of ${minus(group)}`}, ${km(home, stage.place)} km away`}
           sub={<><span role="status">{told(alarm.told, stage.place, searched, unanswered.at(-1))}</span><Call place={stage.place} /></>}
           middle={alarm.told === "nobody" && room ? <Codes sites={sites.filter(([id]) => id === toldFor(stage.place))} room={room} /> : cards} />
       ) : stage.name === "none" ? (
-        <Band tone="act" title={<><Words>{`Nobody ${others.every((id) => answers[id]?.status === "no") ? "has" : "confirmed"} ${count(units)} of`}</Words><Flaps group={group} /></>} sub="Everyone was asked. Start calling, nearest first."
+        <Band tone="act" title={<><Words>{`Nobody ${others.every((id) => answers[id]?.status === "no") ? "has" : "confirmed"} ${count(units)} of`}</Words><Flaps group={group} /></>} sub={<>Everyone was asked. Start calling, nearest first. {seeReceipt}</>}
           actions={<><button className="main" onClick={again}><RotateCcw size={21} aria-hidden="true" />Ask again</button><button className="quiet" onClick={startOver}>Change the request</button></>} below={phones} />
       ) : (
-        <Band tone="act" title={<Words>The agents are not answering</Words>} sub={<>Do not wait for {wanted}. Start calling, nearest first. <small>{stage.reason}</small>{OUT_OF_CREDIT.test(stage.reason) && <button className="link" onClick={() => setStage({ name: "keys", reason: "Today’s free allowance is used up" })}>Use your own AI key</button>}</>}
+        <Band tone="act" title={<Words>The agents are not answering</Words>} sub={<>Do not wait for {wanted}. Start calling, nearest first. <small>{stage.reason}</small>{OUT_OF_CREDIT.test(stage.reason) && <button className="link" onClick={() => setStage({ name: "keys", reason: "Today’s free allowance is used up" })}>Use your own AI key</button>} {seeReceipt}</>}
           actions={<><button className="main" onClick={again}><RotateCcw size={21} aria-hidden="true" />Try again</button><button className="quiet" onClick={startOver}>Change the request</button></>} below={phones} />
       )}
     </div>
-  );
+    {receipt && <Receipt receipt={makeReceipt(receipt === "this" ? recorded() : lastStory!)} onClose={() => setReceipt(null)} />}
+  </>);
 }
 
 const OUT_OF_CREDIT = /free allowance/;
