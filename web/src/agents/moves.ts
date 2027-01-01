@@ -2,7 +2,7 @@ import { PLACES, type PlaceId } from "../data/places";
 
 /** `finder` is this hospital's asking agent. This hospital's own place id stands for its storage agent. */
 export type Who = PlaceId | "finder";
-export type Did = "reading" | "opening" | "asked" | "checking" | "counted" | "replied" | "silent" | "chose" | "told_staff" | "told_register";
+export type Did = "reading" | "opening" | "asked" | "checking" | "counted" | "replied" | "refused" | "silent" | "chose" | "told_staff" | "told_register";
 
 /** One thing an agent really did. */
 export interface Move {
@@ -52,6 +52,7 @@ export function caption(home: PlaceId, moves: Move[]): string {
     checking: "Each agent checks its own site’s database.",
     counted: "Each agent writes its reply as one short line.",
     replied: "The replies come back to the finder.",
+    refused: `${last.words} Plain code compared them, not AI. This works only where there is a record to compare with.`,
     silent: `${name}’s agent did not answer. The search goes on without it.`,
   }[last.did];
 }

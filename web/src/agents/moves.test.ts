@@ -28,3 +28,8 @@ test("one sentence says what is happening, and never gives the AI or the agents 
   expect(say(at(9, "eastside", "told_staff", { words: "Call now." }))).toBe("Eastside’s alert agent wrote to its staff. The alarm and the call go through our own server, not from agent to agent.");
   expect(say(at(9, "eastside", "told_register", { words: "1 unit of AB−" }))).toBe("Eastside’s agent told the register its new count.");
 });
+
+test("a refusal says what the code saw, and where it works", () => {
+  expect(caption("lakeside", [{ who: "eastside", did: "refused", ok: false, words: "Eastside’s agent said 5 units. Its own record shows 0. Refused." }])).toBe(
+    "Eastside’s agent said 5 units. Its own record shows 0. Refused. Plain code compared them, not AI. This works only where there is a record to compare with.");
+});

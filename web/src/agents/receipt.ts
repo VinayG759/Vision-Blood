@@ -26,6 +26,8 @@ export interface Story {
   before: string[];
   register?: RegisterNews;
   ending: Ending;
+  /** "Test: one bank lies" was on, with this bank. */
+  liar?: PlaceId;
 }
 
 export type By = "agent" | "code" | "person" | "unknown";
@@ -43,7 +45,8 @@ const inList = (names: string[]) => (names.length < 2 ? names.join() : `${names.
 
 function said(a?: Answer): string {
   if (!a || a.status === "failed") return "no answer";
-  if (a.status === "has") return `has ${count(a.units)}`;
+  if (a.status === "has") return `has ${count(a.units)}${a.unchecked ? ", not checked against its record" : ""}`;
+  if (a.status === "refused") return `says it has ${count(a.units)}`;
   if (a.status === "no") return a.units ? `only ${count(a.units)}` : "has none";
   return a.status === "old" ? "old stock list, not counted" : "unclear reply, not counted";
 }
@@ -57,18 +60,20 @@ function told({ requests, home, before }: Story): BloodRequest[] {
 }
 
 /** The question, and what every place answered. */
-function search({ home, pressed, restarted, moves, answers }: Story): Line[] {
+function search({ home, pressed, restarted, moves, answers, liar }: Story): Line[] {
   if (pressed === undefined) return [{ by: "unknown", words: "Who was asked and what they answered, because the page was reloaded" }];
   const lines: Line[] = [restarted
     ? { by: "code", after: 0, words: "The search started again after the page was reloaded. What came before is not on this receipt" }
     : { by: "person", after: 0, words: `Find blood was pressed at ${short(home)}` }];
+  if (liar) lines.push({ by: "person", after: 0, words: `This was a test: ${short(liar)}’s agent was given a false stock number` });
   const asked = moves.filter((m) => m.did === "asked" && m.who !== home), places = [...new Set(asked.map((m) => m.who as PlaceId))];
   if (places.length) lines.push({ by: "agent", after: asked[0]!.at, words: `${short(home)}’s finder asked ${inList(places.map((id) => (id === "register" ? "the register (for Hilltop)" : short(id))))} at the same time` });
   for (const m of moves) {
+    if (m.did === "refused") lines.push({ by: "code", after: m.at, words: m.words!.replace(/\.$/, "") });
     if (m.did !== "replied" && m.did !== "silent") continue;
     const who = m.who as PlaceId, answer = answers[answersFor(who)];
     const words = who === home ? `${short(home)}’s storage agent ${answer?.status === "failed" || m.did === "silent" ? "could not check its own storage" : `checked its own storage: ${said(answer)}`}`
-      : `${called(who)}’s agent${who === "register" ? ", for Hilltop" : ""}: ${m.did === "silent" ? (places.includes(who) ? "no answer" : "could not be asked") : said(answer)}`;
+      : `${called(who)}’s agent${who === "register" ? ", for Hilltop" : ""}: ${m.did === "silent" ? (places.includes(who) ? "no answer" : "could not be asked") : answer ? said(answer) : "answered, but its claim was not checked yet"}`;
     lines.push({ by: "agent", after: m.at, words });
   }
   for (const who of places) if (!moves.some((m) => m.who === who && (m.did === "replied" || m.did === "silent"))) lines.push({ by: "unknown", words: `An answer from ${who === "register" ? "the register" : short(who)}` });
@@ -149,7 +154,7 @@ export function makeReceipt(story: Story): Receipt {
   if (ending === "none") caused.push({ by: "code", after: gaveUp?.at, words: `No ${last ? "other " : ""}place ${allSaidNo(home, answers) ? "had" : "confirmed"} enough, so the page showed who to call` });
   if (ending === "failed") caused.push({ by: "code", words: "No other place’s agent answered, so the page showed who to call" });
   return {
-    hospital: PLACES[home].name, asked: `${count(need.units)} of ${minus(need.group)}`, result: result(story, last),
+    hospital: PLACES[home].name, asked: `${count(need.units)} of ${minus(need.group)}`, result: `${story.liar ? "Test. " : ""}${result(story, last)}`,
     at: pressed ?? start, from: pressed === undefined ? "the first time the server recorded" : story.restarted ? "the new search" : "the press",
     lines: inOrder(search(story), caused),
   };

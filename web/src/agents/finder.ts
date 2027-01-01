@@ -1,8 +1,8 @@
-import { answersFor, type Group, type PlaceId } from "../data/places";
+import { answersFor, PLACES, type Group, type PlaceId } from "../data/places";
 import { decide, type Decision } from "./decide";
 import type { EngineEvent } from "./log";
 import type { Did, Move } from "./moves";
-import { question, stockLine, readStockLines, type Answer } from "./reply";
+import { checkClaim, question, readStockLines, refusal, stockLine, type Answer } from "./reply";
 
 export type FinderEvent =
   | { type: "asked"; place: PlaceId }
@@ -17,7 +17,22 @@ export interface FinderEngine {
   runTurn(message: string): Promise<{ text: string }>;
 }
 
+/** How many units a place's own record shows now. This is the record its staff see, not what its agent says. */
+export type ReadRecord = (place: PlaceId, group: Group) => Promise<number>;
+
+export const recordReader = (server: string, visit: () => string | undefined): ReadRecord => async (place, group) => {
+  const at = new URL(`${server}/api/bags/${place}`);
+  at.search = new URLSearchParams({ group, visit: visit() ?? "" }).toString();
+  const reply = await fetch(at);
+  if (!reply.ok) throw new Error("The record cannot be read right now.");
+  return (await reply.json()).units;
+};
+
+/** In "Test: one bank lies" the agents carry this mark, and the server gives the bank's own agent a false number. */
+export const visitFor = (visit?: string, liar?: PlaceId) => (visit && liar ? `${visit}~${liar}` : visit);
+
 const DECIDE_AFTER_MS = 25_000;
+const CHECK_WITHIN_MS = 1_500;
 const CHECKS = { "tool start website_check_stock": "checking", "tool end website_check_stock": "counted" };
 const NO_ONE_ANSWERED = "No agent answered.";
 
@@ -27,6 +42,10 @@ const NO_ONE_ANSWERED = "No agent answered.";
  */
 class Search {
   private answers = new Map<PlaceId, Answer>();
+  /** Places whose claim is being compared with their record. Calling one ends its check with what is known. */
+  private checking = new Map<PlaceId, () => void>();
+  /** What each record showed at the press. */
+  private before = new Map<PlaceId, number>();
   private own: Answer | null = null;
   private skipped: PlaceId[] = [];
   private timedOut = false;
@@ -35,8 +54,13 @@ class Search {
   private readonly timer: ReturnType<typeof setTimeout>;
   over = false;
 
-  constructor(private home: PlaceId, private sites: Map<string, PlaceId>, private group: Group, private units: number, private on: (e: FinderEvent) => void, private onMove: (m: Move) => void) {
-    this.timer = setTimeout(() => { this.timedOut = true; this.settle(); }, DECIDE_AFTER_MS);
+  constructor(private home: PlaceId, private sites: Map<string, PlaceId>, private group: Group, private units: number, private on: (e: FinderEvent) => void, private onMove: (m: Move) => void, private onEvent: (e: EngineEvent) => void, private readRecord: ReadRecord) {
+    this.timer = setTimeout(() => {
+      for (const finish of [...this.checking.values()]) finish(); // first, so that the nearest of them is still waited for
+      this.timedOut = true;
+      this.settle();
+    }, DECIDE_AFTER_MS);
+    for (const place of [...sites.values()].map(answersFor)) readRecord(place, group).then((units) => this.before.set(place, units), () => {});
   }
 
   /** The finder agent: asks every other place. */
@@ -48,7 +72,7 @@ class Search {
     engine.onConsent = async ({ peerOrigin, requestText }) => (requestText === agreed && notYetAsked.delete(peerOrigin) ? "allow" : "decline");
     engine.trace.addEventListener("event", (e) => this.hear((e as CustomEvent<EngineEvent>).detail));
     await engine.runTurn(`FIND: ${agreed}`).catch((e: Error) => { this.reason = e.message; });
-    for (const site of this.sites.values()) if (!this.answers.has(answersFor(site))) this.record(silent(answersFor(site)));
+    for (const site of this.sites.values()) if (!this.answers.has(answersFor(site)) && !this.checking.has(answersFor(site))) this.heard(silent(answersFor(site)));
     this.settle();
   }
 
@@ -91,15 +115,45 @@ class Search {
     if (this.over || !site) return;
     if (e.phase === "start") this.on({ type: "asked", place: answersFor(site) });
     if (e.phase !== "end") return;
-    if (e.status === "error") this.record(silent(answersFor(site)));
-    else readStockLines(site, this.group, this.units, e.responsePreview ?? "").forEach((a) => this.record(a));
+    if (e.status === "error") this.heard(silent(answersFor(site)));
+    else readStockLines(site, this.group, this.units, e.responsePreview ?? "").forEach((a) => this.heard(a));
     this.settle();
+  }
+
+  /** A place that says it has enough counts only after its claim was checked. Nobody is told before that. */
+  private heard(answer: Answer): void {
+    if (this.over) return;
+    this.showReply(this.siteOf(answer.place), answer);
+    if (answer.status === "has") this.check(answer);
+    else this.record(answer);
+  }
+
+  private siteOf(place: PlaceId): PlaceId {
+    return [...this.sites.values()].find((site) => answersFor(site) === place)!;
+  }
+
+  private check(claim: Answer): void {
+    const { place } = claim, start = Date.now();
+    const finish = (now?: number) => {
+      if (this.over || this.checking.get(place) !== finish) return;
+      this.checking.delete(place);
+      clearTimeout(late);
+      const before = this.before.get(place), answer = checkClaim(claim, this.units, before, now);
+      const verdict = answer.unchecked ? "unchecked" : answer.status === "refused" ? "refused" : answer.units < claim.units ? "changed" : "matches";
+      const peerOrigin = [...this.sites].find(([, site]) => answersFor(site) === place)![0];
+      this.onEvent({ kind: "record_check", phase: "end", id: `check-${place}`, peerOrigin, wall: start, durationMs: Date.now() - start, check: { place, group: this.group, said: claim.units, before, now, verdict } });
+      if (verdict === "refused") this.onMove({ who: this.siteOf(place), did: "refused", ok: false, words: refusal(PLACES[place].short, answer) });
+      this.record(answer);
+      this.settle();
+    };
+    const late = setTimeout(finish, CHECK_WITHIN_MS);
+    this.checking.set(place, finish);
+    this.readRecord(place, this.group).then(finish, () => finish());
   }
 
   private record(answer: Answer): void {
     if (this.over) return;
     this.answers.set(answer.place, answer);
-    this.showReply([...this.sites.values()].find((site) => answersFor(site) === answer.place)!, answer);
     this.on({ type: "replied", answer });
   }
 
@@ -153,15 +207,16 @@ export class Finder {
   private readonly sites: Map<string, PlaceId>;
 
   /** `makeEngine` gives a fresh engine each time, so an old search can never speak into a new one. */
-  constructor(private makeEngine: () => Promise<FinderEngine>, private home: PlaceId, addresses: Partial<Record<PlaceId, string>>) {
+  constructor(private makeEngine: (liar?: PlaceId) => Promise<FinderEngine>, private home: PlaceId, addresses: Partial<Record<PlaceId, string>>, private readRecord: ReadRecord) {
     this.sites = new Map(Object.entries(addresses).filter(([site]) => site !== home).map(([site, url]) => [new URL(url).host, site as PlaceId]));
   }
 
-  async search(group: Group, units: number, on: (e: FinderEvent) => void, onMove: (m: Move) => void = () => {}, onEvent: (e: EngineEvent) => void = () => {}): Promise<void> {
+  /** `liar`: the bank whose agent is given a false number in this one search, for the test. */
+  async search(group: Group, units: number, on: (e: FinderEvent) => void, onMove: (m: Move) => void = () => {}, onEvent: (e: EngineEvent) => void = () => {}, liar?: PlaceId): Promise<void> {
     if (this.current) return;
-    const search = (this.current = new Search(this.home, this.sites, group, units, on, onMove));
+    const search = (this.current = new Search(this.home, this.sites, group, units, on, onMove, onEvent, this.readRecord));
     try {
-      const [others, own] = await Promise.all([this.makeEngine(), this.makeEngine()]);
+      const [others, own] = await Promise.all([this.makeEngine(liar), this.makeEngine(liar)]);
       for (const { trace } of [others, own]) trace.addEventListener("event", (e) => onEvent((e as CustomEvent<EngineEvent>).detail));
       await Promise.all([search.askOthers(others), search.checkOwn(own)]);
     } catch (e) {
